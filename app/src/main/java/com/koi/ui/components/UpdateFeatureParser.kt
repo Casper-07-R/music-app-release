@@ -2,12 +2,17 @@ package com.koi.ui.components
 
 import androidx.compose.ui.graphics.Color
 import com.koi.backend.update.GitHubRelease
-import com.koi.ui.theme.*
+import com.koi.ui.theme.AquaticTeal
+import com.koi.ui.theme.KoiOrange
+import com.koi.ui.theme.SubtleGold
+import com.koi.ui.theme.Vermilion
+import com.koi.ui.theme.WaterBlue
 import java.util.Locale
 
 enum class UpdateFeatureType {
     AUDIO_8D,
     SLEEP_TIMER,
+    VISUAL_THEME,
     PERFORMANCE,
     PLAYLIST_CUSTOMIZATION,
     BUG_FIX,
@@ -29,10 +34,6 @@ data class UpdateFeatureItem(
 
 object UpdateFeatureParser {
 
-    private val CyanAccent = Color(0xFF00B4D8)
-    private val EmeraldAccent = Color(0xFF2EC4B6)
-    private val RoseAccent = Color(0xFFFF758F)
-
     /**
      * Parses the release changelog into a list of interactive feature pages.
      * Always returns at least 2 distinct, engaging pages so the interactive
@@ -50,13 +51,11 @@ object UpdateFeatureParser {
                 val line = rawLine.trim()
                 if (line.isBlank()) continue
 
-                // Check for Markdown headers (e.g. ### Added Features, ## Bug Fixes)
                 if (line.startsWith("#")) {
                     currentHeader = line.trimStart('#').trim()
                     continue
                 }
 
-                // Check for bullet items
                 val bulletText = extractBulletText(line)
                 if (bulletText != null && bulletText.length >= 3) {
                     val item = buildFeatureItemFromBullet(bulletText, currentHeader, parsedItems.size)
@@ -65,11 +64,9 @@ object UpdateFeatureParser {
             }
         }
 
-        // If release body was empty or parsed fewer than 2 items, enrich with showcase features
         return if (parsedItems.size >= 2) {
-            parsedItems.take(5) // Keep carousel focused and engaging (max 5 pages)
+            parsedItems.take(5)
         } else if (parsedItems.size == 1) {
-            // Keep the 1 parsed feature, and supplement with the best spotlight feature
             val first = parsedItems.first()
             val supplements = getDefaultShowcaseFeatures().filter { it.type != first.type }
             listOf(first) + supplements.take(2)
@@ -95,14 +92,12 @@ object UpdateFeatureParser {
         header: String,
         index: Int
     ): UpdateFeatureItem {
-        // Strip markdown formatting like **bold** or *italic*
         val cleanText = bulletText
             .replace("**", "")
             .replace("__", "")
             .replace("`", "")
             .trim()
 
-        // Check if there is a title and detail separator (e.g. "Title: Description" or "Title - Description")
         val colonSplit = cleanText.split(Regex("[:–—-]\\s+"), limit = 2)
         val rawTitle = if (colonSplit.size == 2 && colonSplit[0].length in 3..40) {
             colonSplit[0].trim()
@@ -119,29 +114,32 @@ object UpdateFeatureParser {
         val type = detectType(lowerCombined)
 
         val categoryLabel = when (type) {
-            UpdateFeatureType.AUDIO_8D -> "AUDIO EXPERIENCE"
-            UpdateFeatureType.SLEEP_TIMER -> "SMART SLEEP TIMER"
-            UpdateFeatureType.PERFORMANCE -> "TURBO PERFORMANCE"
-            UpdateFeatureType.BUG_FIX -> "STABILITY & FIX"
-            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> "MUSIC EXPERIENCE"
-            UpdateFeatureType.GENERAL -> if (header.isNotBlank()) header.uppercase(Locale.ROOT) else "NEW FEATURE"
+            UpdateFeatureType.AUDIO_8D -> "VINYL & SPATIAL AUDIO"
+            UpdateFeatureType.SLEEP_TIMER -> "3-RING SLEEP TIMER"
+            UpdateFeatureType.VISUAL_THEME -> "MIDNIGHT & SAKURA UI"
+            UpdateFeatureType.PERFORMANCE -> "VIBE & STREAM ENGINE"
+            UpdateFeatureType.BUG_FIX -> "OFFLINE & STABILITY"
+            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> "PRO QUEUE & PLAYLISTS"
+            UpdateFeatureType.GENERAL -> if (header.isNotBlank()) header.uppercase(Locale.ROOT) else "NEW IN KOI 2.0"
         }
 
         val badgeColor = when (type) {
-            UpdateFeatureType.AUDIO_8D -> RogGoldPrimary
-            UpdateFeatureType.SLEEP_TIMER -> RogGoldChampagne
-            UpdateFeatureType.PERFORMANCE -> CyanAccent
-            UpdateFeatureType.BUG_FIX -> EmeraldAccent
-            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> RoseAccent
-            UpdateFeatureType.GENERAL -> RogGoldPrimary
+            UpdateFeatureType.AUDIO_8D -> KoiOrange
+            UpdateFeatureType.SLEEP_TIMER -> SubtleGold
+            UpdateFeatureType.VISUAL_THEME -> Vermilion
+            UpdateFeatureType.PERFORMANCE -> WaterBlue
+            UpdateFeatureType.BUG_FIX -> AquaticTeal
+            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> KoiOrange
+            UpdateFeatureType.GENERAL -> KoiOrange
         }
 
         val tag = when (type) {
-            UpdateFeatureType.AUDIO_8D -> "HOT"
-            UpdateFeatureType.SLEEP_TIMER -> "NEW"
+            UpdateFeatureType.AUDIO_8D -> "STUDIO"
+            UpdateFeatureType.SLEEP_TIMER -> "DIAL"
+            UpdateFeatureType.VISUAL_THEME -> "2.0 UI"
             UpdateFeatureType.PERFORMANCE -> "FAST"
             UpdateFeatureType.BUG_FIX -> "FIXED"
-            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> "UPDATED"
+            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> "PRO"
             UpdateFeatureType.GENERAL -> "NEW"
         }
 
@@ -152,8 +150,6 @@ object UpdateFeatureParser {
             getDefaultDescriptionForType(type, rawTitle)
         }
 
-        val tip = getDefaultTipForType(type)
-
         return UpdateFeatureItem(
             id = "feature_$index",
             type = type,
@@ -162,7 +158,7 @@ object UpdateFeatureParser {
             title = title,
             subtitle = getDefaultSubtitleForType(type),
             description = description,
-            tip = tip,
+            tip = getDefaultTipForType(type),
             tag = tag,
             highlightMetrics = null
         )
@@ -170,32 +166,44 @@ object UpdateFeatureParser {
 
     private fun detectType(text: String): UpdateFeatureType {
         return when {
-            text.contains("8d") || text.contains("surround") || text.contains("binaural") ||
-                    text.contains("equalizer") || text.contains("dsp") || text.contains("bass") ||
-                    text.contains("audio quality") || text.contains("spatial") -> UpdateFeatureType.AUDIO_8D
+            text.contains("8d") || text.contains("16d") || text.contains("surround") ||
+                text.contains("binaural") || text.contains("equalizer") || text.contains("dsp") ||
+                text.contains("bass") || text.contains("audio quality") || text.contains("spatial") ->
+                UpdateFeatureType.AUDIO_8D
 
             text.contains("sleep") || text.contains("timer") || text.contains("bedtime") ||
-                    text.contains("fade out") || text.contains("fade-out") -> UpdateFeatureType.SLEEP_TIMER
+                text.contains("fade out") || text.contains("fade-out") ->
+                UpdateFeatureType.SLEEP_TIMER
 
             text.contains("fix") || text.contains("crash") || text.contains("bug") ||
-                    text.contains("error") || text.contains("freeze") || text.contains("resolve") ||
-                    text.contains("stability") -> UpdateFeatureType.BUG_FIX
+                text.contains("error") || text.contains("freeze") || text.contains("resolve") ||
+                text.contains("stability") ->
+                UpdateFeatureType.BUG_FIX
 
             text.contains("speed") || text.contains("buffer") || text.contains("latency") ||
-                    text.contains("performance") || text.contains("battery") || text.contains("memory") ||
-                    text.contains("fast") || text.contains("optimize") || text.contains("streaming") ||
-                    text.contains("fallback") || text.contains("network") -> UpdateFeatureType.PERFORMANCE
+                text.contains("performance") || text.contains("battery") || text.contains("memory") ||
+                text.contains("fast") || text.contains("optimize") || text.contains("streaming") ||
+                text.contains("fallback") || text.contains("network") ->
+                UpdateFeatureType.PERFORMANCE
+
+            text.contains("midnight koi") || text.contains("sakura") || text.contains("typography") ||
+                text.contains("redesign") || text.contains("accent") || text.contains("theme") ->
+                UpdateFeatureType.VISUAL_THEME
 
             text.contains("playlist") || text.contains("lyrics") || text.contains("lrc") ||
-                    text.contains("cover") || text.contains("queue") || text.contains("history") ||
-                    text.contains("profile") || text.contains("theme") -> UpdateFeatureType.PLAYLIST_CUSTOMIZATION
+                text.contains("cover") || text.contains("queue") || text.contains("history") ||
+                text.contains("profile") || text.contains("vibe") || text.contains("shuffle") ||
+                text.contains("arc") ->
+                UpdateFeatureType.PLAYLIST_CUSTOMIZATION
 
             else -> UpdateFeatureType.GENERAL
         }
     }
 
     private fun formatTitle(raw: String, type: UpdateFeatureType): String {
-        val trimmed = raw.trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+        val trimmed = raw.trim().replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString()
+        }
         if (trimmed.length > 35) {
             return trimmed.take(35).trimEnd() + "..."
         }
@@ -208,97 +216,101 @@ object UpdateFeatureParser {
 
     private fun getDefaultSubtitleForType(type: UpdateFeatureType): String {
         return when (type) {
-            UpdateFeatureType.AUDIO_8D -> "Dynamic 360° binaural spatial sound"
-            UpdateFeatureType.SLEEP_TIMER -> "Drift off to music with gradual fade-out"
-            UpdateFeatureType.PERFORMANCE -> "Lightning fast streaming & responsiveness"
-            UpdateFeatureType.BUG_FIX -> "Smoother playback and crash prevention"
-            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> "Personalized music library and design"
-            UpdateFeatureType.GENERAL -> "Enhanced capabilities and polish"
+            UpdateFeatureType.AUDIO_8D -> "Rotating vinyl, dual orbiting Koi & spatial DSP"
+            UpdateFeatureType.SLEEP_TIMER -> "Concentric Hours, Minutes & Seconds dial"
+            UpdateFeatureType.VISUAL_THEME -> "Midnight Koi & Sakura Daylight across 4 accents"
+            UpdateFeatureType.PERFORMANCE -> "Cohesive vibe radio & resilient streaming"
+            UpdateFeatureType.BUG_FIX -> "Calm offline banners, recovery & playback polish"
+            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> "Drag-reorder queue, Smart Shuffle & Polar Arc"
+            UpdateFeatureType.GENERAL -> "Koi 2.0 experience and visual polish"
         }
     }
 
     private fun getDefaultDescriptionForType(type: UpdateFeatureType, originalText: String): String {
         return when (type) {
             UpdateFeatureType.AUDIO_8D ->
-                "Listen in a 360-degree sound field with orbital panning around your head. Easily customize orbit speed, bass boost, and room reverb for a live concert experience."
+                "Experience the counter-clockwise gramophone vinyl disc orbited by two independently swimming Koi alongside redesigned 8D/16D Spatial Studio and 10-Band Equalizer sheets."
 
             UpdateFeatureType.SLEEP_TIMER ->
-                "Set a peaceful timer for 15, 30, 45, or 60 minutes. Koi gently reduces playback volume over the final minutes before pausing, so you can fall asleep without sudden silence."
+                "Rotate three concentric rings for Hours, Minutes, and Seconds with tactile haptic ticks, quick presets, and a gentle final-60s fade-out."
+
+            UpdateFeatureType.VISUAL_THEME ->
+                "Complete Stitch visual transformation featuring Midnight Koi dark and Sakura Daylight light themes, 4 selectable Koi accents, Playfair Display & Manrope typography, and custom 2dp icons."
 
             UpdateFeatureType.PERFORMANCE ->
-                "Stream buffering and track transitions are now significantly faster with intelligent prefetching and adaptive multi-tier bitrate fallback, eliminating audio tearing even in low network coverage."
+                "Studio-first search ranking filters unrequested slowed, 8D, karaoke, and cover spam while network coverage monitoring and stall fallbacks keep audio flowing smoothly."
 
             UpdateFeatureType.BUG_FIX ->
-                "Resolved: '$originalText'. Optimized Android background service lifecycle and improved audio focus handling during phone calls and alerts."
+                "Resolved: '$originalText'. Added calm offline and playback error recovery banners, safer confirmation dialogs, and 4-step pond onboarding."
 
             UpdateFeatureType.PLAYLIST_CUSTOMIZATION ->
-                "Enjoy richer playlist personalization with custom cover art, real-time synchronized lyrics, and smoother queue management."
+                "Manage Up Next with drag-and-drop reordering, Smart Shuffle order restoration, multi-select batch editing, Undo snackbars, Similar Vibe queues, and Polar Circular Disc Arc playlists."
 
             UpdateFeatureType.GENERAL ->
-                "$originalText. Packed with polish, UI responsiveness enhancements, and reliability updates."
+                "$originalText. Crafted for Koi 2.0 with smoother motion, calm editorial surfaces, and improved reliability."
         }
     }
 
     private fun getDefaultTipForType(type: UpdateFeatureType): String {
         return when (type) {
-            UpdateFeatureType.AUDIO_8D -> "💡 Pro Tip: Open the Now Playing screen and tap the 8D Studio button to customize your soundstage."
-            UpdateFeatureType.SLEEP_TIMER -> "💡 Pro Tip: Tap the Moon icon on Home or in the player menu to schedule your timer."
-            UpdateFeatureType.PERFORMANCE -> "💡 Pro Tip: Songs now pre-cache seamlessly for instant gapless playback."
-            UpdateFeatureType.BUG_FIX -> "💡 Pro Tip: Disable battery restrictions in Settings for uninterrupted background music."
-            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> "💡 Pro Tip: Tap the three dots on any playlist to set a custom cover image."
-            UpdateFeatureType.GENERAL -> "💡 Pro Tip: Explore the settings screen to tailor Koi to your listening style."
+            UpdateFeatureType.AUDIO_8D -> "Pro Tip: Tap the Spatial Studio chip on Home or Now Playing to switch Stereo, 8D, and 16D."
+            UpdateFeatureType.SLEEP_TIMER -> "Pro Tip: Drag any ring on the 3-ring clock dial in Settings or Now Playing to set your fade timer."
+            UpdateFeatureType.VISUAL_THEME -> "Pro Tip: Switch between Midnight Koi, Sakura Day, and 4 Koi accents anytime in Settings."
+            UpdateFeatureType.PERFORMANCE -> "Pro Tip: Playing any Search track builds a Similar Vibe queue from Song Radio & Related graphs."
+            UpdateFeatureType.BUG_FIX -> "Pro Tip: Enable unrestricted background playback in Settings for uninterrupted listening."
+            UpdateFeatureType.PLAYLIST_CUSTOMIZATION -> "Pro Tip: Open Now Playing → Queue to drag tracks, reshuffle, or queue from Favorites & Offline."
+            UpdateFeatureType.GENERAL -> "Pro Tip: Replay the interactive tour or 4-step onboarding anytime from Settings."
         }
     }
 
     /**
-     * Default high-polish spotlight features shown when release notes are brief or empty.
+     * Default spotlight features shown when release notes are brief or empty.
      */
     fun getDefaultShowcaseFeatures(): List<UpdateFeatureItem> {
         return listOf(
             UpdateFeatureItem(
                 id = "showcase_8d",
                 type = UpdateFeatureType.AUDIO_8D,
-                categoryLabel = "AUDIO STUDIO",
-                badgeColor = RogGoldPrimary,
-                title = "360° Binaural 8D Audio",
-                subtitle = "Concert-grade spatial panning",
-                description = "Transform ordinary stereo into a dynamic 360-degree spatial soundscape. Audio orbits smoothly around your head with real-time binaural filters and customizable speeds.",
-                tip = "💡 Pro Tip: Open the Now Playing screen and tap the 8D Studio icon to customize orbit speed.",
-                tag = "HOT"
+                categoryLabel = "VINYL & SPATIAL AUDIO",
+                badgeColor = KoiOrange,
+                title = "Vinyl Player & 8D Spatial UI",
+                subtitle = "Rotating record, dual orbiting Koi & DSP studio",
+                description = "Enjoy a counter-clockwise vinyl record orbited by two swimming Koi fish, paired with redesigned Spatial 8D/16D Studio and 10-Band Equalizer sheets.",
+                tip = "Pro Tip: Tap the Spatial Studio chip on Home or Now Playing to switch Stereo, 8D, and 16D.",
+                tag = "STUDIO"
             ),
             UpdateFeatureItem(
                 id = "showcase_timer",
                 type = UpdateFeatureType.SLEEP_TIMER,
-                categoryLabel = "SMART TIMER",
-                badgeColor = RogGoldChampagne,
-                title = "Gentle Fade-Out Sleep Timer",
-                subtitle = "Fall asleep peacefully to music",
-                description = "Set your ideal timer duration. Koi gently reduces the music volume during the final minutes before pausing, ensuring peaceful sleep without jarring interruptions.",
-                tip = "💡 Pro Tip: Tap the Moon icon on the Home screen or player menu to set a timer.",
-                tag = "NEW"
+                categoryLabel = "3-RING SLEEP TIMER",
+                badgeColor = SubtleGold,
+                title = "3-Ring Rotating Sleep Timer",
+                subtitle = "Concentric Hours, Minutes & Seconds dial",
+                description = "Rotate concentric rings for Hours, Minutes, and Seconds with tactile haptic ticks, quick duration presets, and gentle fade-out over the final minute.",
+                tip = "Pro Tip: Drag any ring on the 3-ring clock dial in Settings or Now Playing to set your fade timer.",
+                tag = "DIAL"
             ),
             UpdateFeatureItem(
-                id = "showcase_turbo",
-                type = UpdateFeatureType.PERFORMANCE,
-                categoryLabel = "TURBO ENGINE",
-                badgeColor = CyanAccent,
-                title = "Instant Stream Pre-Buffering",
-                subtitle = "Zero-latency track switching",
-                description = "Engineered with intelligent predictive streaming. Next tracks buffer ahead of time for instant playback without loading delays or stutter on mobile networks.",
-                tip = "💡 Pro Tip: Experience instant song transitions across all playlists and albums.",
-                tag = "FAST",
-                highlightMetrics = "10x Faster"
+                id = "showcase_themes",
+                type = UpdateFeatureType.VISUAL_THEME,
+                categoryLabel = "MIDNIGHT & SAKURA UI",
+                badgeColor = Vermilion,
+                title = "Midnight Koi & Sakura Themes",
+                subtitle = "Dual dark & daylight ponds across 4 accents",
+                description = "Complete visual redesign across all 16 screens with Playfair Display headings, Manrope UI typography, custom 2dp vector iconography, and 4 Koi accents.",
+                tip = "Pro Tip: Switch between Midnight Koi, Sakura Day, and 4 Koi accents anytime in Settings.",
+                tag = "2.0 UI"
             ),
             UpdateFeatureItem(
-                id = "showcase_stability",
-                type = UpdateFeatureType.BUG_FIX,
-                categoryLabel = "STABILITY & FIX",
-                badgeColor = EmeraldAccent,
-                title = "Background Playback Hardening",
-                subtitle = "Continuous music without interruptions",
-                description = "Enhanced Android foreground service lifecycle to prevent background OS termination. Smooth audio focus resumption when phone calls and notifications finish.",
-                tip = "💡 Pro Tip: You can disable OS battery optimization in Settings for maximum stability.",
-                tag = "FIXED"
+                id = "showcase_queue_vibe",
+                type = UpdateFeatureType.PLAYLIST_CUSTOMIZATION,
+                categoryLabel = "PRO QUEUE & VIBE RADIO",
+                badgeColor = AquaticTeal,
+                title = "Pro Queue & Similar Vibe Radio",
+                subtitle = "Drag reorder, Smart Shuffle & clean search",
+                description = "Drag-and-drop queue reordering, Smart Shuffle that preserves unshuffled order, Undo support, Polar Disc Arc playlists, and studio-first Similar Vibe queues.",
+                tip = "Pro Tip: Open Now Playing → Queue to drag tracks, reshuffle, or build a Similar Vibe queue.",
+                tag = "PRO"
             )
         )
     }

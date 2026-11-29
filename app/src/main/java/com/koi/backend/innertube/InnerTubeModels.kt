@@ -76,7 +76,23 @@ data class NextResult(
     val items: List<SongItem>,
     val continuation: String? = null,
     val lyricsBrowseId: String? = null,
-    val automixPlaylistId: String? = null
+    val automixPlaylistId: String? = null,
+    val automixParams: String? = null,
+    val relatedBrowseId: String? = null
+)
+
+data class RelatedResult(
+    val songs: List<SongItem> = emptyList(),
+    val similarArtists: List<ArtistItem> = emptyList(),
+    val playlists: List<PlaylistItem> = emptyList()
+)
+
+data class VibeQueueResult(
+    val seedVideoId: String,
+    val tracks: List<SongItem> = emptyList(),
+    val continuation: String? = null,
+    val radioPlaylistId: String? = null,
+    val radioParams: String? = null
 )
 
 data class HomeSection(

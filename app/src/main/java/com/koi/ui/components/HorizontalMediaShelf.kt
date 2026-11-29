@@ -1,13 +1,12 @@
 package com.koi.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,22 +14,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.koi.ui.R
-import com.koi.ui.theme.*
+import com.koi.ui.theme.KoiTheme
+import com.koi.ui.theme.KoiTypeTokens
 
 data class ShelfCardItem(
     val id: String,
     val title: String,
     val subtitle: String,
     val thumbnailUrl: String? = null,
-    val gradientStart: Color = Color(0xFF133642),
-    val gradientEnd: Color = Color(0xFF07181E)
+    val gradientStart: Color = Color(0xFFFF7A3D),
+    val gradientEnd: Color = Color(0xFF141B2E)
 )
 
 @Composable
@@ -40,19 +36,18 @@ fun HorizontalMediaShelf(
     onItemClick: (ShelfCardItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = KoiTheme.colors
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
-            fontSize = 17.sp,
-            fontFamily = CircularFontFamily,
-            fontWeight = FontWeight.Bold,
-            color = RogTextPrimary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            style = KoiTypeTokens.HeadlineMd,
+            color = colors.onSurface,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
         )
 
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(items) { item ->
@@ -71,17 +66,19 @@ fun ShelfCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = KoiTheme.colors
     Column(
         modifier = modifier
-            .width(136.dp)
+            .width(142.dp)
+            .clip(RoundedCornerShape(24.dp))
             .clickable { onClick() }
     ) {
-        // Artwork Box (22.dp rounded corners)
         Box(
             modifier = Modifier
-                .size(136.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(RogSurfaceDark),
+                .size(142.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.outline, RoundedCornerShape(24.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (!item.thumbnailUrl.isNullOrEmpty()) {
@@ -92,39 +89,28 @@ fun ShelfCard(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_soundwave),
-                    contentDescription = null,
-                    tint = RogGoldPrimary,
-                    modifier = Modifier.size(40.dp)
-                )
+                KoiScalePlaceholder(modifier = Modifier.fillMaxSize())
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Title
         Text(
             text = item.title,
-            fontSize = 13.sp,
-            fontFamily = CircularFontFamily,
-            fontWeight = FontWeight.Medium,
-            color = RogTextPrimary,
+            style = KoiTypeTokens.TitleMd,
+            color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        // Subtitle
-        Text(
-            text = item.subtitle,
-            fontSize = 11.5.sp,
-            fontFamily = CircularFontFamily,
-            fontWeight = FontWeight.Normal,
-            color = RogTextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (item.subtitle.isNotBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = item.subtitle,
+                style = KoiTypeTokens.LabelMd,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

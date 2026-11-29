@@ -201,33 +201,34 @@ class AppUpdateManager(
     fun previewUpdate() {
         isPreviewMode = true
         val release = GitHubRelease(
-            id = 300,
-            tagName = "v1.3.0",
-            name = "Koi v1.3.0 - Koi Art QR Sharing, EQ & Analytics",
+            id = 400,
+            tagName = "v2.0.0",
+            name = "Koi v2.0.0 - Midnight Koi, Vinyl, Vibe Queue & 3-Ring Timer",
             body = """
                 ### Added Features
-                * Playlist QR Sharing: Share playlists as full-color Koi artwork QR cards with live camera scanner & image import
-                * Live Spectrum & 10-Band EQ: Home deck FFT visualizer, custom EQ presets, A/B bypass & 5 redesigned DSP profiles
-                * Listening Analytics: 7-day activity chart, top songs, favorite genres, top playlists & storage insights in Profile
-                
+                * **Midnight Koi & Sakura Themes**: Dual dark & daylight pond themes, 4 Koi accents, Playfair & Manrope typography, and custom 2dp icons
+                * **Vinyl Player & 8D Spatial UI**: Rotating record with dual orbiting Koi, Polar Disc Arc playlists, and redesigned 8D/16D & EQ studios
+                * **3-Ring Rotating Sleep Timer**: Concentric Hours, Minutes & Seconds dial clock with haptic ticks and smooth 60s bedtime fade-out
+                * **Pro Queue & Similar Vibe Radio**: Drag-to-reorder queue, Smart Shuffle restore, Undo, plus studio-first search & YT Music Vibe Radio
+
                 ### Fixes & Improvements
-                * Synced Lyrics & Search: Official timed lyrics matching, language/variant filtering, featured playlist search & metadata auto-repair
+                * **Offline & Playback Stability**: Real-time offline & error recovery banners, network coverage fallback, and 4-step pond onboarding
             """.trimIndent(),
-            publishedAt = "2026-11-26T18:30:00Z",
-            htmlUrl = "https://github.com/Casper-07-R/music-app-release/releases/tag/v1.3.0",
+            publishedAt = "2026-11-29T16:15:00Z",
+            htmlUrl = "https://github.com/Casper-07-R/music-app-release/releases/tag/v2.0.0",
             assets = listOf(
                 GitHubAsset(
-                    id = 1100,
-                    name = "Koi-v1.3.0.apk",
-                    size = 22_000_000L,
+                    id = 1200,
+                    name = "Koi-v2.0.0.apk",
+                    size = 46_000_000L,
                     contentType = "application/vnd.android.package-archive",
-                    browserDownloadUrl = "https://github.com/Casper-07-R/music-app-release/releases/download/v1.3.0/Koi-v1.3.0.apk"
+                    browserDownloadUrl = "https://github.com/Casper-07-R/music-app-release/releases/download/v2.0.0/Koi-v2.0.0.apk"
                 )
             )
         )
         val apkAsset = release.assets.first()
         _state.value = UpdateUiState.UpdateAvailable(
-            currentVersion = "1.2.2",
+            currentVersion = "1.3.0",
             release = release,
             apkAsset = apkAsset
         )

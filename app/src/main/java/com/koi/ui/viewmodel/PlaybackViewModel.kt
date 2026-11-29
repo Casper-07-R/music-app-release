@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -105,6 +106,8 @@ data class PlaybackUiState(
     val showProfileSelectorSheet: Boolean = false,
     val isFindingLyrics: Boolean = false,
     val sleepTimerRemainingSeconds: Int = 0,
+    val sleepTimerTotalSeconds: Int = 0,
+    val lastSleepTimerSeconds: Int = 30 * 60,
     val soundStations: List<SoundStation> = emptyList(),
     val discoveryFeed: List<Track> = emptyList(),
     val showSleepTimerDialog: Boolean = false,
@@ -142,7 +145,30 @@ data class PlaybackUiState(
     val isMiniBarDismissed: Boolean = false,
     val playlistToShareQr: Playlist? = null,
     val showQrScanner: Boolean = false,
-    val isImportingPlaylistQr: Boolean = false
+    val isImportingPlaylistQr: Boolean = false,
+    val themeMode: KoiThemeMode = KoiThemeMode.MIDNIGHT_KOI,
+    val koiAccent: KoiAccent = KoiAccent.KOHAKU_ORANGE,
+    val queueTracks: List<Track> = emptyList(),
+    val queueEntryIds: List<String> = emptyList(),
+    val queueIndex: Int = 0,
+    val searchSimilarAnchor: Track? = null,
+    val searchSimilarTracks: List<Track> = emptyList(),
+    val isLoadingSearchSimilar: Boolean = false,
+    val queueSuggestedTracks: List<Track> = emptyList(),
+    val isLoadingQueueSuggestions: Boolean = false,
+    val isBuildingVibeQueue: Boolean = false,
+    val showAddToQueueSheet: Boolean = false,
+    val queueSearchQuery: String = "",
+    val queueSearchResults: List<Track> = emptyList(),
+    val isSearchingForQueue: Boolean = false,
+    val favoriteTracks: List<Track> = emptyList(),
+    val recentTracks: List<Track> = emptyList(),
+    val isOnline: Boolean = true,
+    val playbackError: String? = null,
+    val showFourStepOnboarding: Boolean = false,
+    val showSystemStatesScreen: Boolean = false,
+    val snackbarMessage: String? = null,
+    val snackbarActionLabel: String? = null
 )
 
 class PlaybackViewModel : ViewModel() {
@@ -161,27 +187,21 @@ class PlaybackViewModel : ViewModel() {
         album = "Starboy",
         durationSeconds = 230,
         thumbnailUrl = "https://i.ytimg.com/vi/34Na4j8AVgA/hqdefault.jpg",
-        coverGradientStart = Color(0xFFFF6B35),
-        coverGradientEnd = Color(0xFF07181E)
+        coverGradientStart = LotusCyanPrimary,
+        coverGradientEnd = RogBlack
     )
 
     private val defaultCategories = listOf(
-        GenreCategory("cat1", "Music", GenrePop),
-        GenreCategory("cat2", "Podcasts", GenreHipHop),
-        GenreCategory("cat3", "Live Events", GenreRock),
-        GenreCategory("cat4", "Made For You", GenreIndie),
-        GenreCategory("cat5", "New Releases", GenreDance),
-        GenreCategory("cat6", "Pop", GenrePop),
-        GenreCategory("cat7", "Hip-Hop", GenreHipHop),
-        GenreCategory("cat8", "Rock", GenreRock),
-        GenreCategory("cat9", "Dance / Electronic", GenreDance),
-        GenreCategory("cat10", "Indie", GenreIndie),
-        GenreCategory("cat11", "Workout", GenreWorkout),
-        GenreCategory("cat12", "Chill", GenreChill),
-        GenreCategory("cat13", "R&B", GenreRAndB),
-        GenreCategory("cat14", "K-Pop", GenreKPop),
-        GenreCategory("cat15", "Anime", GenreAnime),
-        GenreCategory("cat16", "Jazz", GenreJazz)
+        GenreCategory("koi_kohaku", "Kohaku", KoiOrange, "紅白", "Warm acoustic", "Warm acoustic indie ambient"),
+        GenreCategory("koi_sanke", "Sanke", KoiOrange, "三色", "Jazz & lo-fi", "Jazz lo-fi chillhop beats"),
+        GenreCategory("koi_showa", "Showa", MoonlightPearl, "昭和", "Late night electronic", "Late night electronic downtempo"),
+        GenreCategory("koi_asagi", "Asagi", AquaticTeal, "浅黄", "Deep ambient", "Deep ambient sleep meditation"),
+        GenreCategory("koi_ogon", "Ogon", SubtleGold, "黄金", "Classical piano", "Classical piano Ryuichi Sakamoto"),
+        GenreCategory("koi_bekko", "Bekko", MidnightTertiary, "鼈甲", "Indie folk", "Indie folk acoustic guitar"),
+        GenreCategory("cat6", "Pop", KoiOrange, "流行", "Modern vocal", "Top pop hits"),
+        GenreCategory("cat7", "Hip-Hop", Vermilion, "韻律", "Beats & flow", "Hip hop beats"),
+        GenreCategory("cat12", "Chill", AquaticTeal, "静穏", "Quiet water", "Chill ambient study"),
+        GenreCategory("cat15", "Anime", SubtleGold, "物語", "OST & themes", "Anime soundtrack piano")
     )
 
     private val defaultSoundStations = listOf(
@@ -205,6 +225,18 @@ class PlaybackViewModel : ViewModel() {
         }
     }
 
+    private val appearancePrefs = app.getSharedPreferences("koi_appearance_prefs", Context.MODE_PRIVATE)
+
+    private fun loadSavedThemeMode(): KoiThemeMode {
+        val raw = appearancePrefs.getString("theme_mode", KoiThemeMode.MIDNIGHT_KOI.name)
+        return try { KoiThemeMode.valueOf(raw ?: KoiThemeMode.MIDNIGHT_KOI.name) } catch (_: Exception) { KoiThemeMode.MIDNIGHT_KOI }
+    }
+
+    private fun loadSavedKoiAccent(): KoiAccent {
+        val raw = appearancePrefs.getString("koi_accent", KoiAccent.KOHAKU_ORANGE.name)
+        return try { KoiAccent.valueOf(raw ?: KoiAccent.KOHAKU_ORANGE.name) } catch (_: Exception) { KoiAccent.KOHAKU_ORANGE }
+    }
+
     private val _uiState = MutableStateFlow(
         run {
             val promptUser = UserProfileManager.shouldPromptInitialUsername(app)
@@ -217,7 +249,9 @@ class PlaybackViewModel : ViewModel() {
                 username = UserProfileManager.getUsername(app),
                 showInitialUsernameDialog = promptUser,
                 showOnboardingTutorial = showTutorial && !promptUser,
-                onboardingTutorialStep = 0
+                onboardingTutorialStep = 0,
+                themeMode = loadSavedThemeMode(),
+                koiAccent = loadSavedKoiAccent()
             )
         }
     )
@@ -246,7 +280,16 @@ class PlaybackViewModel : ViewModel() {
 
     private var sleepTimerJob: Job? = null
     private var searchJob: Job? = null
+    private var searchSimilarJob: Job? = null
+    private var queueSuggestionsJob: Job? = null
     private var playlistSearchJob: Job? = null
+    private var queueSearchJob: Job? = null
+    private var pendingSnackbarAction: (() -> Unit)? = null
+    private var lastSuggestedVideoId: String? = null
+    private val vibeCacheLock = Any()
+    private val vibeRecommendationsCache = object : LinkedHashMap<String, List<SongItem>>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SongItem>>?): Boolean = size > 20
+    }
 
     init {
         loadCustomPresets()
@@ -309,8 +352,18 @@ class PlaybackViewModel : ViewModel() {
                             AudioDspConfig.fromJson(saved)?.let { updateDspConfig(it) }
                         }
                     }
+                    if (lastSuggestedVideoId != song.videoId || _uiState.value.queueSuggestedTracks.isEmpty()) {
+                        lastSuggestedVideoId = song.videoId
+                        refreshCurrentTrackVibeSuggestions(song)
+                    }
                     refreshUsageMetrics()
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            playerEngine.isBuildingVibeQueue.collect { building ->
+                _uiState.update { it.copy(isBuildingVibeQueue = building) }
             }
         }
 
@@ -410,6 +463,44 @@ class PlaybackViewModel : ViewModel() {
             playerEngine.networkCoverageMonitor.coverageLevel.collect { cov ->
                 _uiState.update { it.copy(networkCoverageLevel = cov) }
             }
+        }
+
+        viewModelScope.launch {
+            playerEngine.networkCoverageMonitor.isOnline.collect { online ->
+                _uiState.update { it.copy(isOnline = online) }
+            }
+        }
+
+        viewModelScope.launch {
+            playerEngine.playbackError.collect { err ->
+                _uiState.update { it.copy(playbackError = err) }
+            }
+        }
+
+        viewModelScope.launch {
+            combine(
+                playerEngine.queue,
+                playerEngine.queueEntryIds,
+                playerEngine.queueIndex
+            ) { q, ids, idx -> Triple(q, ids, idx) }
+                .collect { (q, ids, idx) ->
+                    val likedIds = withContext(Dispatchers.IO) { database.getLikedVideoIds() }
+                    val downloadedIds = withContext(Dispatchers.IO) { database.getAllDownloadedVideoIds() }
+                    val mapped = q.map { song ->
+                        Track.fromSongItem(
+                            item = song,
+                            isLiked = song.videoId in likedIds,
+                            isDownloaded = song.videoId in downloadedIds
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            queueTracks = mapped,
+                            queueEntryIds = ids,
+                            queueIndex = idx
+                        )
+                    }
+                }
         }
 
         // Realtime 1-second session + lifetime listening timer & live Profile metrics heartbeat
@@ -570,8 +661,8 @@ class PlaybackViewModel : ViewModel() {
                     description = info.description ?: "${tracks.size} songs",
                     trackCount = tracks.size,
                     thumbnailUrl = info.coverUrl,
-                    coverGradientStart = Color(0xFFFF6B35),
-                    coverGradientEnd = Color(0xFF07181E),
+                    coverGradientStart = LotusCyanPrimary,
+                    coverGradientEnd = RogBlack,
                     creator = "You",
                     tracks = tracks.map { song ->
                         val thumb = song.thumbnailUrl?.ifBlank { null }
@@ -592,8 +683,14 @@ class PlaybackViewModel : ViewModel() {
                     all.find { it.id == state.selectedPlaylist.id } ?: state.selectedPlaylist
                 } else null
 
+                val recent = withContext(Dispatchers.IO) {
+                    database.getRecentPlays(10).map { it.toTrack(database.isLiked(it.videoId)) }
+                }
+
                 state.copy(
                     libraryPlaylists = all,
+                    favoriteTracks = likedPlaylist.tracks,
+                    recentTracks = recent,
                     selectedPlaylist = updatedSelected
                 )
             }
@@ -611,6 +708,197 @@ class PlaybackViewModel : ViewModel() {
             listOf(songItem)
         }
         playerEngine.playTrack(songItem, queueItems, startPositionMs)
+    }
+
+    /**
+     * Plays a song selected from Search (or Search History) and builds a Spotify/YT-Music
+     * style queue of similar songs with a matching vibe instead of queuing keyword search hits.
+     */
+    fun playSearchedTrack(track: Track, startPositionMs: Long = 0L) {
+        _uiState.update { it.copy(isMiniBarDismissed = false) }
+        val songItem = track.toSongItem()
+        val preFetched = resolveCachedVibeSuggestions(track.id)
+        playerEngine.playWithVibeQueue(songItem, preFetched, startPositionMs)
+        val shownSearchIds = _uiState.value.searchResults.take(5).map { it.id }.toSet()
+        loadSearchSimilarSuggestions(songItem, shownSearchIds)
+    }
+
+    /**
+     * Builds (or refreshes) the Up Next queue with similar-vibe songs anchored on `seedTrack`
+     * without restarting audio if `seedTrack` is already the currently playing track.
+     */
+    fun buildSimilarVibeQueue(seedTrack: Track = _uiState.value.currentTrack) {
+        if (seedTrack.id.isBlank()) return
+        _uiState.update { it.copy(isMiniBarDismissed = false) }
+        val activeEngineSong = playerEngine.currentTrack.value
+        val preFetched = resolveCachedVibeSuggestions(seedTrack.id)
+        if (activeEngineSong != null && activeEngineSong.videoId == seedTrack.id) {
+            playerEngine.buildVibeQueueForCurrentTrack(preFetched) { addedCount ->
+                if (addedCount > 0) {
+                    showSnackbar("Queued $addedCount similar vibe tracks")
+                } else {
+                    showSnackbar("Could not load similar tracks right now")
+                }
+            }
+        } else {
+            playerEngine.playWithVibeQueue(seedTrack.toSongItem(), preFetched)
+            showSnackbar("Playing \"${seedTrack.title}\" · Building similar vibe queue")
+        }
+    }
+
+    private fun resolveCachedVibeSuggestions(videoId: String): List<SongItem> {
+        val cached = synchronized(vibeCacheLock) { vibeRecommendationsCache[videoId] }
+        if (!cached.isNullOrEmpty()) return cached
+        val state = _uiState.value
+        if (state.searchSimilarAnchor?.id == videoId && state.searchSimilarTracks.isNotEmpty()) {
+            return state.searchSimilarTracks.map { it.toSongItem() }
+        }
+        if (state.currentTrack.id == videoId && state.queueSuggestedTracks.isNotEmpty()) {
+            return state.queueSuggestedTracks.map { it.toSongItem() }
+        }
+        return emptyList()
+    }
+
+    private suspend fun fetchVibeSongsCached(seed: SongItem): List<SongItem> {
+        if (seed.videoId.isBlank()) return emptyList()
+        val existing = synchronized(vibeCacheLock) { vibeRecommendationsCache[seed.videoId] }
+        if (!existing.isNullOrEmpty()) return existing
+
+        val result = innerTube.getVibeRecommendations(seed, limit = 36)
+        if (result.tracks.isNotEmpty()) {
+            synchronized(vibeCacheLock) {
+                vibeRecommendationsCache[seed.videoId] = result.tracks
+            }
+        }
+        return result.tracks
+    }
+
+    private fun refreshCurrentTrackVibeSuggestions(song: SongItem) {
+        if (song.videoId.isBlank()) return
+        queueSuggestionsJob?.cancel()
+
+        val cached = synchronized(vibeCacheLock) { vibeRecommendationsCache[song.videoId] }
+        if (!cached.isNullOrEmpty()) {
+            val mapped = cached.map { it.toTrack(database.isLiked(it.videoId)) }
+            _uiState.update { state ->
+                val isIdleSearch = state.searchQuery.isBlank()
+                state.copy(
+                    queueSuggestedTracks = mapped,
+                    isLoadingQueueSuggestions = false,
+                    searchSimilarAnchor = if (isIdleSearch) state.currentTrack else state.searchSimilarAnchor,
+                    searchSimilarTracks = if (isIdleSearch) mapped else state.searchSimilarTracks,
+                    isLoadingSearchSimilar = if (isIdleSearch) false else state.isLoadingSearchSimilar
+                )
+            }
+            return
+        }
+
+        _uiState.update { state ->
+            val isIdleSearch = state.searchQuery.isBlank()
+            state.copy(
+                isLoadingQueueSuggestions = true,
+                searchSimilarAnchor = if (isIdleSearch) state.currentTrack else state.searchSimilarAnchor,
+                isLoadingSearchSimilar = if (isIdleSearch) true else state.isLoadingSearchSimilar
+            )
+        }
+
+        queueSuggestionsJob = viewModelScope.launch {
+            val vibeSongs = fetchVibeSongsCached(song)
+            val likedIds = withContext(Dispatchers.IO) { database.getLikedVideoIds() }
+            val downloadedIds = withContext(Dispatchers.IO) { database.getAllDownloadedVideoIds() }
+            val mapped = vibeSongs.map { s ->
+                Track.fromSongItem(
+                    item = s,
+                    isLiked = s.videoId in likedIds,
+                    isDownloaded = s.videoId in downloadedIds
+                )
+            }
+            _uiState.update { state ->
+                if (state.currentTrack.id != song.videoId) {
+                    state
+                } else {
+                    val isIdleSearch = state.searchQuery.isBlank()
+                    state.copy(
+                        queueSuggestedTracks = mapped,
+                        isLoadingQueueSuggestions = false,
+                        searchSimilarAnchor = if (isIdleSearch) state.currentTrack else state.searchSimilarAnchor,
+                        searchSimilarTracks = if (isIdleSearch) mapped else state.searchSimilarTracks,
+                        isLoadingSearchSimilar = if (isIdleSearch) false else state.isLoadingSearchSimilar
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadSearchSimilarSuggestions(anchorSong: SongItem?, shownSearchSongIds: Set<String> = emptySet()) {
+        searchSimilarJob?.cancel()
+        if (anchorSong == null || anchorSong.videoId.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    searchSimilarAnchor = null,
+                    searchSimilarTracks = emptyList(),
+                    isLoadingSearchSimilar = false
+                )
+            }
+            return
+        }
+
+        val anchorTrack = anchorSong.toTrack(database.isLiked(anchorSong.videoId))
+        val cached = synchronized(vibeCacheLock) { vibeRecommendationsCache[anchorSong.videoId] }
+        if (!cached.isNullOrEmpty()) {
+            val filtered = cached
+                .filter { it.videoId !in shownSearchSongIds }
+                .ifEmpty { cached }
+                .map { it.toTrack(database.isLiked(it.videoId)) }
+            _uiState.update {
+                it.copy(
+                    searchSimilarAnchor = anchorTrack,
+                    searchSimilarTracks = filtered,
+                    isLoadingSearchSimilar = false
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                searchSimilarAnchor = anchorTrack,
+                searchSimilarTracks = emptyList(),
+                isLoadingSearchSimilar = true
+            )
+        }
+
+        searchSimilarJob = viewModelScope.launch {
+            val vibeSongs = fetchVibeSongsCached(anchorSong)
+            val likedIds = withContext(Dispatchers.IO) { database.getLikedVideoIds() }
+            val downloadedIds = withContext(Dispatchers.IO) { database.getAllDownloadedVideoIds() }
+            val filtered = vibeSongs
+                .filter { it.videoId !in shownSearchSongIds }
+                .ifEmpty { vibeSongs }
+                .map { s ->
+                    Track.fromSongItem(
+                        item = s,
+                        isLiked = s.videoId in likedIds,
+                        isDownloaded = s.videoId in downloadedIds
+                    )
+                }
+            _uiState.update { state ->
+                if (state.searchSimilarAnchor?.id == anchorSong.videoId) {
+                    state.copy(
+                        searchSimilarTracks = filtered,
+                        isLoadingSearchSimilar = false
+                    )
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    fun playShuffled(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        _uiState.update { it.copy(isMiniBarDismissed = false) }
+        playerEngine.playShuffled(tracks.map { it.toSongItem() })
     }
 
     fun togglePlayPause() {
@@ -676,10 +964,26 @@ class PlaybackViewModel : ViewModel() {
             } else {
                 state.selectedPlaylist
             }
+            val updatedQueueTracks = state.queueTracks.map {
+                if (it.id == track.id) it.copy(isLiked = isNowLiked) else it
+            }
+            val updatedSearchSimilar = state.searchSimilarTracks.map {
+                if (it.id == track.id) it.copy(isLiked = isNowLiked) else it
+            }
+            val updatedQueueSuggested = state.queueSuggestedTracks.map {
+                if (it.id == track.id) it.copy(isLiked = isNowLiked) else it
+            }
+            val updatedSearchResults = state.searchResults.map {
+                if (it.id == track.id) it.copy(isLiked = isNowLiked) else it
+            }
             state.copy(
                 currentTrack = updatedCurrent,
                 searchHistory = updatedHistory,
-                selectedPlaylist = updatedSelected
+                selectedPlaylist = updatedSelected,
+                queueTracks = updatedQueueTracks,
+                searchSimilarTracks = updatedSearchSimilar,
+                queueSuggestedTracks = updatedQueueSuggested,
+                searchResults = updatedSearchResults
             )
         }
         refreshLibrary()
@@ -687,6 +991,11 @@ class PlaybackViewModel : ViewModel() {
 
     fun toggleShuffle() {
         playerEngine.toggleShuffle()
+    }
+
+    fun reshuffleQueue() {
+        playerEngine.reshuffleQueue()
+        showSnackbar("Reshuffled upcoming queue")
     }
 
     fun toggleRepeat() {
@@ -700,14 +1009,24 @@ class PlaybackViewModel : ViewModel() {
         searchJob?.cancel()
 
         if (query.trim().isEmpty()) {
+            searchSimilarJob?.cancel()
+            val activeSong = playerEngine.currentTrack.value
+            val currentUiTrack = _uiState.value.currentTrack
+            val currentSuggested = _uiState.value.queueSuggestedTracks
             _uiState.update {
                 it.copy(
                     searchResults = emptyList(),
                     comprehensiveSearchResult = ComprehensiveSearchResult(),
                     artistFilterResults = emptyList(),
                     playlistFilterResults = emptyList(),
-                    isSearching = false
+                    isSearching = false,
+                    searchSimilarAnchor = if (activeSong != null) currentUiTrack else null,
+                    searchSimilarTracks = if (activeSong != null) currentSuggested else emptyList(),
+                    isLoadingSearchSimilar = activeSong != null && currentSuggested.isEmpty() && it.isLoadingQueueSuggestions
                 )
+            }
+            if (activeSong != null && currentSuggested.isEmpty()) {
+                refreshCurrentTrackVibeSuggestions(activeSong)
             }
             return
         }
@@ -726,6 +1045,11 @@ class PlaybackViewModel : ViewModel() {
                             isSearching = false
                         )
                     }
+                    val anchorSong = comp.topResult?.songItem
+                        ?: comp.songs.firstOrNull()
+                        ?: playerEngine.currentTrack.value
+                    val shownIds = comp.songs.take(5).map { it.videoId }.toSet()
+                    loadSearchSimilarSuggestions(anchorSong, shownIds)
                 }
                 SearchFilterType.SONGS -> {
                     val songs = innerTube.searchSongs(query)
@@ -736,6 +1060,9 @@ class PlaybackViewModel : ViewModel() {
                             isSearching = false
                         )
                     }
+                    val anchorSong = songs.firstOrNull() ?: playerEngine.currentTrack.value
+                    val shownIds = songs.take(8).map { it.videoId }.toSet()
+                    loadSearchSimilarSuggestions(anchorSong, shownIds)
                 }
                 SearchFilterType.ARTISTS -> {
                     val artists = innerTube.searchArtists(query)
@@ -831,6 +1158,12 @@ class PlaybackViewModel : ViewModel() {
         val tracks = songs.map { it.toTrack(database.isLiked(it.videoId)) }
         val startTrack = tracks.getOrElse(startIndex) { tracks.first() }
         playTrack(startTrack, tracks)
+    }
+
+    fun playArtistTopSongsShuffled(songs: List<SongItem>) {
+        if (songs.isEmpty()) return
+        _uiState.update { it.copy(isMiniBarDismissed = false) }
+        playerEngine.playShuffled(songs)
     }
 
     fun openSearchPlaylist(item: PlaylistItem) {
@@ -992,7 +1325,8 @@ class PlaybackViewModel : ViewModel() {
                     selectedTab = targetTab,
                     selectedPlaylist = null,
                     showSettingsScreen = false,
-                    showDownloadManager = false
+                    showDownloadManager = false,
+                    isMiniBarDismissed = false
                 )
             }
             if (targetTab == NavigationTab.PROFILE) {
@@ -1031,7 +1365,11 @@ class PlaybackViewModel : ViewModel() {
                 showEqualizerSheet = false,
                 showEightDStudioSheet = false,
                 showProfileSelectorSheet = false,
-                showAddSongsSheet = false
+                showAddSongsSheet = false,
+                showAddToQueueSheet = false,
+                showSystemStatesScreen = false,
+                showFourStepOnboarding = false,
+                isMiniBarDismissed = false
             )
         }
     }
@@ -1193,6 +1531,7 @@ class PlaybackViewModel : ViewModel() {
     }
 
     fun closeFullScreenPlayer() {
+        closeAddToQueueSheet()
         _uiState.update { it.copy(isFullScreenPlayerExpanded = false) }
     }
 
@@ -1202,6 +1541,21 @@ class PlaybackViewModel : ViewModel() {
             refreshUsageMetrics()
         } else if (tab == NavigationTab.SEARCH) {
             loadSearchHistory()
+            val activeSong = playerEngine.currentTrack.value
+            if (_uiState.value.searchQuery.isBlank() && activeSong != null) {
+                val curSuggested = _uiState.value.queueSuggestedTracks
+                if (curSuggested.isNotEmpty() && _uiState.value.currentTrack.id == activeSong.videoId) {
+                    _uiState.update {
+                        it.copy(
+                            searchSimilarAnchor = it.currentTrack,
+                            searchSimilarTracks = curSuggested,
+                            isLoadingSearchSimilar = false
+                        )
+                    }
+                } else {
+                    refreshCurrentTrackVibeSuggestions(activeSong)
+                }
+            }
         }
     }
 
@@ -2112,25 +2466,50 @@ class PlaybackViewModel : ViewModel() {
     // --- SLEEP TIMER WITH VOLUME FADEOUT ---
 
     fun setSleepTimer(minutes: Int) {
+        setSleepTimerSeconds(minutes * 60)
+    }
+
+    fun setSleepTimerSeconds(totalSeconds: Int) {
         sleepTimerJob?.cancel()
-        if (minutes <= 0) {
-            _uiState.update { it.copy(sleepTimerRemainingSeconds = 0) }
+        if (totalSeconds <= 0) {
+            _uiState.update {
+                it.copy(
+                    sleepTimerRemainingSeconds = 0,
+                    sleepTimerTotalSeconds = 0
+                )
+            }
             playerEngine.setVolume(1.0f)
             return
         }
+        val clampedTotal = totalSeconds.coerceAtMost(24 * 3600 - 1)
+        val fadeWindowSecs = minOf(60, clampedTotal).coerceAtLeast(1)
+        _uiState.update {
+            it.copy(
+                sleepTimerRemainingSeconds = clampedTotal,
+                sleepTimerTotalSeconds = clampedTotal,
+                lastSleepTimerSeconds = clampedTotal
+            )
+        }
         sleepTimerJob = viewModelScope.launch {
-            var totalSecs = minutes * 60
+            var totalSecs = clampedTotal
             while (totalSecs > 0) {
                 _uiState.update { it.copy(sleepTimerRemainingSeconds = totalSecs) }
-                // Smooth volume fade during the last 60 seconds
-                if (totalSecs <= 60) {
-                    val fadeFraction = totalSecs / 60.0f
+                // Smooth volume fade during the final window (up to 60 seconds)
+                if (totalSecs <= fadeWindowSecs) {
+                    val fadeFraction = totalSecs / fadeWindowSecs.toFloat()
                     playerEngine.setVolume(fadeFraction)
+                } else {
+                    playerEngine.setVolume(1.0f)
                 }
                 delay(1000)
                 totalSecs--
             }
-            _uiState.update { it.copy(sleepTimerRemainingSeconds = 0) }
+            _uiState.update {
+                it.copy(
+                    sleepTimerRemainingSeconds = 0,
+                    sleepTimerTotalSeconds = 0
+                )
+            }
             withContext(Dispatchers.Main) {
                 playerEngine.setVolume(0.0f)
                 if (_uiState.value.isPlaying) {
@@ -2143,7 +2522,7 @@ class PlaybackViewModel : ViewModel() {
     }
 
     fun cancelSleepTimer() {
-        setSleepTimer(0)
+        setSleepTimerSeconds(0)
     }
 
     // --- DOWNLOAD MANAGEMENT & OFFLINE STREAMING ---
@@ -2177,7 +2556,8 @@ class PlaybackViewModel : ViewModel() {
                     downloadedSongIds = videoIds,
                     downloadedPlaylistIds = playlistIds,
                     isDownloaded = currentDownloaded,
-                    totalDownloadSizeBytes = sizeBytes
+                    totalDownloadSizeBytes = sizeBytes,
+                    queueTracks = it.queueTracks.map { t -> t.copy(isDownloaded = t.id in videoIds) }
                 )
             }
         }
@@ -2636,5 +3016,188 @@ class PlaybackViewModel : ViewModel() {
     fun toggleMasterDsp() {
         val current = _dspConfig.value
         updateDspConfig(current.copy(masterEnabled = !current.masterEnabled))
+    }
+
+    // --- KOI APPEARANCE, QUEUE & SYSTEM STATES ---
+
+    fun setThemeMode(mode: KoiThemeMode) {
+        appearancePrefs.edit().putString("theme_mode", mode.name).apply()
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun setKoiAccent(accent: KoiAccent) {
+        appearancePrefs.edit().putString("koi_accent", accent.name).apply()
+        _uiState.update { it.copy(koiAccent = accent) }
+    }
+
+    fun playQueueIndex(index: Int) {
+        playerEngine.playQueueIndex(index)
+    }
+
+    fun moveQueueTrack(fromIndex: Int, toIndex: Int) {
+        playerEngine.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun playQueueTrackNext(index: Int) {
+        val title = _uiState.value.queueTracks.getOrNull(index)?.title
+        if (playerEngine.moveQueueItemToNext(index) && title != null) {
+            showSnackbar("\"$title\" will play next")
+        }
+    }
+
+    fun moveQueueTrackToEnd(index: Int) {
+        val title = _uiState.value.queueTracks.getOrNull(index)?.title
+        if (playerEngine.moveQueueItemToEnd(index) && title != null) {
+            showSnackbar("Moved \"$title\" to end of queue")
+        }
+    }
+
+    fun moveQueueTracksToNext(indices: Set<Int>) {
+        val moved = playerEngine.moveQueueIndicesToNext(indices)
+        if (moved > 0) {
+            showSnackbar("$moved track${if (moved == 1) "" else "s"} moved to play next")
+        }
+    }
+
+    fun removeFromQueue(index: Int) {
+        val removed = playerEngine.removeFromQueue(index)
+        if (removed != null) {
+            showSnackbar(
+                message = "Removed \"${removed.title}\" from queue",
+                actionLabel = "Undo",
+                onAction = { playerEngine.undoQueueChange() }
+            )
+        }
+    }
+
+    fun removeTracksFromQueue(indices: Set<Int>) {
+        val removed = playerEngine.removeFromQueue(indices)
+        if (removed.isNotEmpty()) {
+            val count = removed.size
+            showSnackbar(
+                message = "Removed $count track${if (count == 1) "" else "s"} from queue",
+                actionLabel = "Undo",
+                onAction = { playerEngine.undoQueueChange() }
+            )
+        }
+    }
+
+    fun clearQueue() {
+        val removedCount = playerEngine.clearUpcomingQueue()
+        if (removedCount > 0) {
+            showSnackbar(
+                message = "Cleared $removedCount track${if (removedCount == 1) "" else "s"} from queue",
+                actionLabel = "Undo",
+                onAction = { playerEngine.undoQueueChange() }
+            )
+        }
+    }
+
+    fun addTracksToQueue(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val added = playerEngine.addToQueue(tracks.map { it.toSongItem() })
+        if (added > 0) {
+            showSnackbar("Added $added track${if (added == 1) "" else "s"} to queue")
+        } else {
+            showSnackbar("Already in upcoming queue")
+        }
+    }
+
+    fun playTracksNext(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        playerEngine.playNext(tracks.map { it.toSongItem() })
+        val message = if (tracks.size == 1) {
+            "Playing \"${tracks.first().title}\" next"
+        } else {
+            "Playing ${tracks.size} tracks next"
+        }
+        showSnackbar(message)
+    }
+
+    fun openAddToQueueSheet() {
+        val seedSong = playerEngine.currentTrack.value ?: _uiState.value.currentTrack.toSongItem()
+        if (_uiState.value.queueSuggestedTracks.isEmpty() && !_uiState.value.isLoadingQueueSuggestions) {
+            refreshCurrentTrackVibeSuggestions(seedSong)
+        }
+        _uiState.update {
+            it.copy(
+                showAddToQueueSheet = true,
+                queueSearchQuery = "",
+                queueSearchResults = emptyList(),
+                isSearchingForQueue = false
+            )
+        }
+    }
+
+    fun closeAddToQueueSheet() {
+        queueSearchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                showAddToQueueSheet = false,
+                queueSearchQuery = "",
+                queueSearchResults = emptyList(),
+                isSearchingForQueue = false
+            )
+        }
+    }
+
+    fun onQueueSearchQueryChanged(query: String) {
+        _uiState.update { it.copy(queueSearchQuery = query) }
+        queueSearchJob?.cancel()
+
+        if (query.trim().isEmpty()) {
+            _uiState.update { it.copy(queueSearchResults = emptyList(), isSearchingForQueue = false) }
+            return
+        }
+
+        queueSearchJob = viewModelScope.launch {
+            delay(350)
+            _uiState.update { it.copy(isSearchingForQueue = true) }
+            val songs = innerTube.searchSongs(query)
+            val tracks = songs.map { it.toTrack(database.isLiked(it.videoId)) }
+            _uiState.update { it.copy(queueSearchResults = tracks, isSearchingForQueue = false) }
+        }
+    }
+
+    fun retryPlayback() {
+        playerEngine.clearPlaybackError()
+        playerEngine.retryCurrentTrack((_uiState.value.currentPositionSeconds * 1000f).toLong())
+    }
+
+    fun openFourStepOnboarding() {
+        _uiState.update { it.copy(showFourStepOnboarding = true) }
+    }
+
+    fun closeFourStepOnboarding() {
+        _uiState.update { it.copy(showFourStepOnboarding = false) }
+    }
+
+    fun openSystemStatesScreen() {
+        _uiState.update { it.copy(showSystemStatesScreen = true) }
+    }
+
+    fun closeSystemStatesScreen() {
+        _uiState.update { it.copy(showSystemStatesScreen = false) }
+    }
+
+    fun showSnackbar(
+        message: String,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null
+    ) {
+        pendingSnackbarAction = onAction
+        _uiState.update { it.copy(snackbarMessage = message, snackbarActionLabel = actionLabel) }
+    }
+
+    fun triggerSnackbarAction() {
+        val action = pendingSnackbarAction
+        pendingSnackbarAction = null
+        dismissSnackbar()
+        action?.invoke()
+    }
+
+    fun dismissSnackbar() {
+        pendingSnackbarAction = null
+        _uiState.update { it.copy(snackbarMessage = null, snackbarActionLabel = null) }
     }
 }

@@ -1,39 +1,42 @@
 package com.koi.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.OfflinePin
-import androidx.compose.material3.*
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.koi.ui.R
+import com.koi.ui.components.KoiConfirmationDialog
+import com.koi.ui.components.KoiPatternArtwork
+import com.koi.ui.components.KoiScalePlaceholder
 import com.koi.ui.model.Playlist
 import com.koi.ui.model.Track
-import com.koi.ui.theme.*
+import com.koi.ui.theme.KoiSpacing
+import com.koi.ui.theme.KoiTheme
+import com.koi.ui.theme.KoiTypeTokens
+import com.koi.ui.theme.tabularNums
 import com.koi.ui.viewmodel.ActiveDownloadState
-import java.util.Locale
 
 @Composable
 fun DownloadManagerScreen(
@@ -54,822 +57,451 @@ fun DownloadManagerScreen(
     onToggleLike: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-    var showDeleteAllDialog by remember { mutableStateOf(false) }
-    var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
-    var songToDelete by remember { mutableStateOf<Track?>(null) }
+    val colors = KoiTheme.colors
+    var pendingDeleteSong by remember { mutableStateOf<Track?>(null) }
+    var pendingDeletePlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
 
-    val hasAnyDownloads = downloadedSongs.isNotEmpty() || downloadedPlaylists.isNotEmpty()
-
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(RogObsidian),
-        contentPadding = PaddingValues(bottom = 140.dp)
+            .background(colors.surface)
+            .statusBarsPadding()
     ) {
-        // --- 1. HEADER BAR ---
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        IconButton(
-                            onClick = onBackClick,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_skip_back),
-                                contentDescription = "Back",
-                                tint = RogTextPrimary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        Column {
-                            Text(
-                                text = "Download Manager",
-                                fontSize = 20.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = RogTextPrimary
-                            )
-                            Text(
-                                text = "Offline Storage & Playback",
-                                fontSize = 11.5.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                color = RogTextSecondary
-                            )
-                        }
-                    }
-
-                    if (hasAnyDownloads) {
-                        TextButton(
-                            onClick = { showDeleteAllDialog = true }
-                        ) {
-                            Text(
-                                text = "Clear All",
-                                fontSize = 13.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFFF5252)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // --- 2. STORAGE & OFFLINE STATUS CARD ---
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(RogSurfaceDark)
-                        .padding(16.dp)
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(RogSurfaceHighlight),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_download),
-                                        contentDescription = null,
-                                        tint = RogGoldPrimary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-
-                                Column {
-                                    Text(
-                                        text = "${downloadedSongs.size} Songs • ${downloadedPlaylists.size} Playlists",
-                                        fontSize = 15.sp,
-                                        fontFamily = CircularFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = RogTextPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "${formatSize(totalSizeBytes)} storage used",
-                                        fontSize = 12.sp,
-                                        fontFamily = CircularFontFamily,
-                                        color = RogTextSecondary
-                                    )
-                                }
-                            }
-
-                            // Offline Status Badge
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(RogSurfaceHighlight)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Offline ready",
-                                        tint = RogGoldPrimary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Offline Ready",
-                                        fontSize = 11.sp,
-                                        fontFamily = CircularFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = RogGoldPrimary
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Text(
-                            text = "Downloaded songs stream directly from device storage without an internet connection.",
-                            fontSize = 11.5.sp,
-                            fontFamily = CircularFontFamily,
-                            color = RogTextMuted,
-                            lineHeight = 15.sp
-                        )
-                    }
-                }
-
-                // --- 3. ACTIVE DOWNLOAD PROGRESS CARD ---
-                AnimatedVisibility(visible = activeDownload.isDownloading) {
-                    Column {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(RogSurfaceMedium)
-                                .padding(14.dp)
-                        ) {
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = if (!activeDownload.playlistTitle.isNullOrEmpty()) {
-                                                "Downloading Playlist: ${activeDownload.playlistTitle}"
-                                            } else {
-                                                "Downloading: ${activeDownload.currentItemTitle}"
-                                            },
-                                            fontSize = 13.5.sp,
-                                            fontFamily = CircularFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            color = RogGoldPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        val subtext = if (activeDownload.totalCount > 0) {
-                                            "${activeDownload.completedCount} of ${activeDownload.totalCount} tracks (${(activeDownload.progressFraction * 100).toInt()}%)"
-                                        } else {
-                                            "Preparing stream..."
-                                        }
-                                        Text(
-                                            text = subtext,
-                                            fontSize = 11.5.sp,
-                                            fontFamily = CircularFontFamily,
-                                            color = RogTextSecondary
-                                        )
-                                    }
-
-                                    TextButton(
-                                        onClick = onCancelActiveDownload,
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "Cancel",
-                                            fontSize = 12.sp,
-                                            fontFamily = CircularFontFamily,
-                                            color = Color(0xFFFF5252),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                LinearProgressIndicator(
-                                    progress = { activeDownload.progressFraction },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp)),
-                                    color = RogGoldPrimary,
-                                    trackColor = RogSurfaceDark
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // --- 4. TAB SELECTOR ---
-                val tabs = listOf(
-                    "Songs (${downloadedSongs.size})",
-                    "Playlists (${downloadedPlaylists.size})"
-                )
-
-                TabRow(
-                    selectedTabIndex = selectedTabIndex,
-                    containerColor = Color.Transparent,
-                    contentColor = RogGoldPrimary,
-                    indicator = { tabPositions ->
-                        if (selectedTabIndex < tabPositions.size) {
-                            TabRowDefaults.SecondaryIndicator(
-                                Modifier.tabIndicatorOffset(tabPositions[selectedTabIndex]),
-                                color = RogGoldPrimary,
-                                height = 3.dp
-                            )
-                        }
-                    },
-                    divider = {
-                        HorizontalDivider(color = RogDivider)
-                    }
-                ) {
-                    tabs.forEachIndexed { index, title ->
-                        val isSelected = selectedTabIndex == index
-                        Tab(
-                            selected = isSelected,
-                            onClick = { selectedTabIndex = index },
-                            text = {
-                                Text(
-                                    text = title,
-                                    fontSize = 14.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) RogTextGold else RogTextSecondary
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        // --- 5. TAB CONTENT ---
-        if (selectedTabIndex == 0) {
-            // SONGS TAB
-            if (downloadedSongs.isEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp, horizontal = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .background(RogSurfaceDark),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_download),
-                                contentDescription = null,
-                                tint = RogTextMuted,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "No downloaded songs yet",
-                            fontSize = 16.sp,
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = RogTextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Download songs from the player or playlists to listen offline anywhere without an internet connection.",
-                            fontSize = 12.5.sp,
-                            fontFamily = CircularFontFamily,
-                            color = RogTextSecondary,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 17.sp
-                        )
-                    }
-                }
-            } else {
-                // Play all button
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = {
-                                if (downloadedSongs.isNotEmpty()) {
-                                    onTrackClick(downloadedSongs.first(), downloadedSongs)
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = RogGoldPrimary),
-                            shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_play),
-                                contentDescription = null,
-                                tint = RogObsidian,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Play All Offline",
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = RogObsidian,
-                                fontSize = 13.sp
-                            )
-                        }
-
-                        Text(
-                            text = "${downloadedSongs.size} tracks",
-                            fontSize = 12.sp,
-                            fontFamily = CircularFontFamily,
-                            color = RogTextMuted
-                        )
-                    }
-                }
-
-                itemsIndexed(downloadedSongs) { index, track ->
-                    val isPlayingThis = track.id == currentTrackId && isPlaying
-                    DownloadedTrackItemRow(
-                        track = track,
-                        index = index,
-                        isPlayingCurrentTrack = isPlayingThis,
-                        onTrackClick = { onTrackClick(track, downloadedSongs) },
-                        onDeleteClick = { songToDelete = track },
-                        onLikeClick = { onToggleLike(track) }
-                    )
-                }
-            }
-        } else {
-            // PLAYLISTS TAB
-            if (downloadedPlaylists.isEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp, horizontal = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .background(RogSurfaceDark),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_library),
-                                contentDescription = null,
-                                tint = RogTextMuted,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "No downloaded playlists yet",
-                            fontSize = 16.sp,
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = RogTextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Open any playlist and tap the download button to save the entire playlist for offline listening.",
-                            fontSize = 12.5.sp,
-                            fontFamily = CircularFontFamily,
-                            color = RogTextSecondary,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 17.sp
-                        )
-                    }
-                }
-            } else {
-                itemsIndexed(downloadedPlaylists) { _, playlist ->
-                    DownloadedPlaylistItemCard(
-                        playlist = playlist,
-                        onCardClick = { onPlaylistClick(playlist) },
-                        onPlayClick = { onPlayPlaylist(playlist) },
-                        onDeleteClick = { playlistToDelete = playlist }
-                    )
-                }
-            }
-        }
-    }
-
-    // Dialog: Delete single song
-    songToDelete?.let { track ->
-        AlertDialog(
-            onDismissRequest = { songToDelete = null },
-            title = {
-                Text(
-                    text = "Remove download?",
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = RogTextPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "Remove \"${track.title}\" from downloaded songs? The file will be removed from device storage.",
-                    fontFamily = CircularFontFamily,
-                    fontSize = 13.5.sp,
-                    color = RogTextSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteSong(track)
-                        songToDelete = null
-                    }
-                ) {
-                    Text("Remove", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { songToDelete = null }) {
-                    Text("Cancel", color = RogTextSecondary)
-                }
-            },
-            containerColor = RogSurfaceDark
-        )
-    }
-
-    // Dialog: Delete single playlist
-    playlistToDelete?.let { pl ->
-        AlertDialog(
-            onDismissRequest = { playlistToDelete = null },
-            title = {
-                Text(
-                    text = "Remove playlist download?",
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = RogTextPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "Remove \"${pl.title}\" from downloaded playlists? Audio files that are not in other playlists will also be freed from storage.",
-                    fontFamily = CircularFontFamily,
-                    fontSize = 13.5.sp,
-                    color = RogTextSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeletePlaylist(pl)
-                        playlistToDelete = null
-                    }
-                ) {
-                    Text("Remove", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { playlistToDelete = null }) {
-                    Text("Cancel", color = RogTextSecondary)
-                }
-            },
-            containerColor = RogSurfaceDark
-        )
-    }
-
-    // Dialog: Clear all downloads
-    if (showDeleteAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteAllDialog = false },
-            title = {
-                Text(
-                    text = "Clear all downloads?",
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = RogTextPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "This will remove all downloaded songs and playlists from offline storage. You will need internet access to stream them again.",
-                    fontFamily = CircularFontFamily,
-                    fontSize = 13.5.sp,
-                    color = RogTextSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onClearAllDownloads()
-                        showDeleteAllDialog = false
-                    }
-                ) {
-                    Text("Clear All", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteAllDialog = false }) {
-                    Text("Cancel", color = RogTextSecondary)
-                }
-            },
-            containerColor = RogSurfaceDark
-        )
-    }
-}
-
-@Composable
-private fun DownloadedTrackItemRow(
-    track: Track,
-    index: Int,
-    isPlayingCurrentTrack: Boolean,
-    onTrackClick: () -> Unit,
-    onDeleteClick: () -> Unit,
-    onLikeClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isPlayingCurrentTrack) RogSurfaceHighlight else Color.Transparent)
-            .clickable { onTrackClick() }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Thumbnail with rounded corners
-        Box(
+        // Header
+        Row(
             modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(RogSurfaceMedium),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(horizontal = KoiSpacing.PageMargin, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!track.thumbnailUrl.isNullOrEmpty()) {
-                AsyncImage(
-                    model = track.thumbnailUrl,
-                    contentDescription = track.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_soundwave),
-                    contentDescription = null,
-                    tint = RogGoldPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            if (isPlayingCurrentTrack) {
-                Box(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onBackClick,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(RogObsidian.copy(alpha = 0.5f)),
-                    contentAlignment = Alignment.Center
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.outline, CircleShape)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_soundwave),
-                        contentDescription = "Playing",
-                        tint = RogGoldPrimary,
+                        painter = painterResource(id = R.drawable.ic_arrow_back),
+                        contentDescription = "Back",
+                        tint = colors.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        // Title and artist
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp)
-        ) {
-            Text(
-                text = track.title,
-                fontSize = 13.5.sp,
-                fontFamily = CircularFontFamily,
-                fontWeight = FontWeight.Medium,
-                color = if (isPlayingCurrentTrack) RogTextGold else RogTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_check),
-                    contentDescription = "Offline ready",
-                    tint = RogGoldPrimary,
-                    modifier = Modifier.size(11.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = track.artist,
-                    fontSize = 11.5.sp,
-                    fontFamily = CircularFontFamily,
-                    color = RogTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        // Like button
-        IconButton(
-            onClick = onLikeClick,
-            modifier = Modifier.size(34.dp)
-        ) {
-            Icon(
-                painter = painterResource(
-                    id = if (track.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart
-                ),
-                contentDescription = "Like",
-                tint = if (track.isLiked) RogGoldPrimary else RogTextMuted,
-                modifier = Modifier.size(17.dp)
-            )
-        }
-
-        // Delete button
-        IconButton(
-            onClick = onDeleteClick,
-            modifier = Modifier.size(34.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Delete,
-                contentDescription = "Delete download",
-                tint = RogTextMuted,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun DownloadedPlaylistItemCard(
-    playlist: Playlist,
-    onCardClick: () -> Unit,
-    onPlayClick: () -> Unit,
-    onDeleteClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(RogSurfaceDark)
-            .clickable { onCardClick() }
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Playlist cover
-            Box(
-                modifier = Modifier
-                    .size(62.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(RogSurfaceMedium),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!playlist.thumbnailUrl.isNullOrEmpty()) {
-                    AsyncImage(
-                        model = playlist.thumbnailUrl,
-                        contentDescription = playlist.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(
-                            id = if (playlist.isLikedSongs) R.drawable.ic_heart_filled else R.drawable.ic_library
-                        ),
-                        contentDescription = null,
-                        tint = RogGoldPrimary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            // Playlist info
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = playlist.title,
-                    fontSize = 15.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = RogTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_check),
-                        contentDescription = null,
-                        tint = RogGoldPrimary,
-                        modifier = Modifier.size(11.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
                     Text(
-                        text = "${playlist.trackCount} songs • ${playlist.creator}",
-                        fontSize = 11.5.sp,
-                        fontFamily = CircularFontFamily,
-                        color = RogTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "保存済み",
+                        style = KoiTypeTokens.JpAccent,
+                        color = colors.subtleGold
+                    )
+                    Text(
+                        text = "Downloads",
+                        style = KoiTypeTokens.HeadlineLg,
+                        color = colors.onSurface
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            if (downloadedSongs.isNotEmpty() || downloadedPlaylists.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.outline, CircleShape)
+                        .clickable { showClearAllConfirm = true }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Clear all",
+                        style = KoiTypeTokens.LabelMd,
+                        color = colors.secondary
+                    )
+                }
+            }
+        }
 
-            // Play offline button
-            IconButton(
-                onClick = onPlayClick,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(RogSurfaceHighlight)
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_play),
-                    contentDescription = "Play offline",
-                    tint = RogGoldPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = KoiSpacing.PageMargin,
+                end = KoiSpacing.PageMargin,
+                top = 8.dp,
+                bottom = 176.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Storage Summary Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = colors.surfaceContainer,
+                    border = BorderStroke(1.dp, colors.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "OFFLINE STORAGE",
+                                    style = KoiTypeTokens.LabelMd,
+                                    color = colors.subtleGold
+                                )
+                                Text(
+                                    text = formatDownloadSize(totalSizeBytes),
+                                    style = KoiTypeTokens.HeadlineLg.tabularNums(),
+                                    color = colors.onSurface
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.success.copy(alpha = 0.16f))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "${downloadedSongs.size} songs · Offline ready",
+                                    style = KoiTypeTokens.LabelMd.tabularNums(),
+                                    color = colors.success
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Downloaded songs play smoothly from local device storage without network access.",
+                            style = KoiTypeTokens.BodyMd,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.width(4.dp))
+            // Active Download Progress
+            item {
+                AnimatedVisibility(visible = activeDownload.isDownloading) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = colors.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, colors.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (!activeDownload.playlistTitle.isNullOrBlank()) {
+                                            "Saving ${activeDownload.playlistTitle}"
+                                        } else {
+                                            "Saving ${activeDownload.currentItemTitle}"
+                                        },
+                                        style = KoiTypeTokens.TitleMd,
+                                        color = colors.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${activeDownload.completedCount} / ${activeDownload.totalCount} (${(activeDownload.progressFraction * 100).toInt()}%)",
+                                        style = KoiTypeTokens.LabelMd.tabularNums(),
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = "Cancel",
+                                    style = KoiTypeTokens.LabelLg,
+                                    color = colors.secondary,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onCancelActiveDownload() }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { activeDownload.progressFraction.coerceIn(0f, 1f) },
+                                color = colors.primary,
+                                trackColor = colors.outline,
+                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
+                            )
+                        }
+                    }
+                }
+            }
 
-            // Delete button
-            IconButton(
-                onClick = onDeleteClick,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete downloaded playlist",
-                    tint = RogTextMuted,
-                    modifier = Modifier.size(18.dp)
-                )
+            // Downloaded Playlists
+            if (downloadedPlaylists.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Offline playlists",
+                        style = KoiTypeTokens.HeadlineMd,
+                        color = colors.onSurface
+                    )
+                }
+                itemsIndexed(downloadedPlaylists, key = { _, p -> p.id }) { idx, pl ->
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = colors.surfaceContainer,
+                        border = BorderStroke(1.dp, colors.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPlaylistClick(pl) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(colors.surfaceContainerHigh)
+                            ) {
+                                if (!pl.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = pl.thumbnailUrl,
+                                        contentDescription = pl.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    KoiPatternArtwork(variantIndex = idx, modifier = Modifier.fillMaxSize())
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pl.title,
+                                    style = KoiTypeTokens.TitleMd,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${pl.trackCount} tracks",
+                                    style = KoiTypeTokens.LabelMd.tabularNums(),
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { onPlayPlaylist(pl) },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_play),
+                                    contentDescription = "Play offline playlist",
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { pendingDeletePlaylist = pl },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_trash),
+                                    contentDescription = "Delete offline playlist",
+                                    tint = colors.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Downloaded Tracks
+            if (downloadedSongs.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Offline songs",
+                        style = KoiTypeTokens.HeadlineMd,
+                        color = colors.onSurface
+                    )
+                }
+                itemsIndexed(downloadedSongs, key = { _, t -> t.id }) { idx, track ->
+                    val isCurrent = track.id == currentTrackId
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onTrackClick(track, downloadedSongs) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceContainerHigh)
+                                    .border(
+                                        1.dp,
+                                        if (isCurrent) colors.primary else colors.outline,
+                                        CircleShape
+                                    )
+                            ) {
+                                if (!track.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = track.thumbnailUrl,
+                                        contentDescription = track.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    KoiScalePlaceholder(modifier = Modifier.fillMaxSize())
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = KoiTypeTokens.TitleMd,
+                                    color = if (isCurrent && isPlaying) colors.primary else colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = KoiTypeTokens.LabelMd,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { onToggleLike(track) },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (track.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart
+                                    ),
+                                    contentDescription = "Favorite",
+                                    tint = if (track.isLiked) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { pendingDeleteSong = track },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_trash),
+                                    contentDescription = "Remove download",
+                                    tint = colors.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (idx < downloadedSongs.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = colors.outline.copy(alpha = 0.55f)
+                            )
+                        }
+                    }
+                }
+            } else if (!activeDownload.isDownloading) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        KoiScalePlaceholder(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(28.dp))
+                                .border(1.dp, colors.outline, RoundedCornerShape(28.dp))
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "No offline tracks yet",
+                            style = KoiTypeTokens.HeadlineMd,
+                            color = colors.onSurface
+                        )
+                        Text(
+                            text = "Save songs or playlists to listen away from signal.",
+                            style = KoiTypeTokens.BodyMd,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
     }
+
+    pendingDeleteSong?.let { song ->
+        KoiConfirmationDialog(
+            title = "Remove offline song?",
+            body = "Delete the downloaded file for \"${song.title}\" from device storage?",
+            confirmLabel = "Remove",
+            isDestructive = true,
+            onDismiss = { pendingDeleteSong = null },
+            onConfirm = {
+                onDeleteSong(song)
+                pendingDeleteSong = null
+            }
+        )
+    }
+
+    pendingDeletePlaylist?.let { pl ->
+        KoiConfirmationDialog(
+            title = "Remove offline playlist?",
+            body = "Delete offline audio files for \"${pl.title}\"?",
+            confirmLabel = "Remove",
+            isDestructive = true,
+            onDismiss = { pendingDeletePlaylist = null },
+            onConfirm = {
+                onDeletePlaylist(pl)
+                pendingDeletePlaylist = null
+            }
+        )
+    }
+
+    if (showClearAllConfirm) {
+        KoiConfirmationDialog(
+            title = "Clear all downloads?",
+            body = "Deletes all offline songs and frees ${formatDownloadSize(totalSizeBytes)}.",
+            confirmLabel = "Clear all",
+            isDestructive = true,
+            onDismiss = { showClearAllConfirm = false },
+            onConfirm = {
+                onClearAllDownloads()
+                showClearAllConfirm = false
+            }
+        )
+    }
 }
 
-private fun formatSize(bytes: Long): String {
-    if (bytes <= 0) return "0 MB"
-    val mb = bytes.toDouble() / (1024 * 1024)
-    return if (mb >= 1024) {
-        String.format(Locale.US, "%.2f GB", mb / 1024)
+private fun formatDownloadSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024f * 1024f)
+    return if (mb >= 1024f) {
+        String.format("%.2f GB", mb / 1024f)
     } else {
-        String.format(Locale.US, "%.1f MB", mb)
+        String.format("%.1f MB", mb)
     }
 }

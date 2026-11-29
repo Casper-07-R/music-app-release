@@ -144,4 +144,41 @@ class InnerTubeIntegrationTest {
         assertTrue("Similar artists should not be empty", profile.similarArtists.isNotEmpty())
         assertNotNull("Bio or description should be present", profile.bio ?: profile.description)
     }
+
+    @Test
+    fun testSearchSongAndBuildVibeRecommendationsQueue() = runBlocking {
+        val songs = client.searchSongs("Blinding Lights")
+        assertTrue("Search should return songs", songs.isNotEmpty())
+        val seed = songs.first()
+        assertTrue("Top song should be Blinding Lights", seed.title.contains("Blinding Lights", ignoreCase = true))
+        assertTrue("Top song artist should be The Weeknd", seed.artists.contains("Weeknd", ignoreCase = true))
+
+        val vibe = client.getVibeRecommendations(seed, limit = 30)
+        assertTrue("Vibe recommendations should return at least 15 similar songs (got ${vibe.tracks.size})", vibe.tracks.size >= 15)
+        assertFalse("Seed videoId should not appear in vibe queue", vibe.tracks.any { it.videoId == seed.videoId })
+        assertFalse(
+            "Vibe queue should not include slowed/8D/karaoke spam",
+            vibe.tracks.any {
+                val lower = it.title.lowercase()
+                lower.contains("slowed") || lower.contains("8d audio") || lower.contains("karaoke")
+            }
+        )
+        println("Built vibe queue for '${seed.title}': ${vibe.tracks.take(10).map { "${it.title} - ${it.artists}" }}")
+    }
+
+    @Test
+    fun testSearchComprehensiveStarboyPrioritizesOfficialSong() = runBlocking {
+        val comp = client.searchComprehensive("starboy")
+        assertNotNull("Top result should exist", comp.topResult)
+        assertEquals("SONG", comp.topResult!!.type)
+        assertTrue(
+            "Top song should be by The Weeknd (was ${comp.topResult!!.title} / ${comp.topResult!!.subtitle})",
+            comp.topResult!!.subtitle?.contains("Weeknd", ignoreCase = true) == true
+        )
+        assertTrue(comp.songs.isNotEmpty())
+        assertFalse(
+            "Top comprehensive song must not be slowed+reverb",
+            comp.songs.first().title.contains("slowed", ignoreCase = true)
+        )
+    }
 }

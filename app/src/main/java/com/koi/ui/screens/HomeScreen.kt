@@ -1,514 +1,336 @@
 package com.koi.ui.screens
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import com.koi.ui.components.TutorialTarget
 import coil.compose.AsyncImage
-import com.koi.backend.audio.AudioDspConfig
 import com.koi.backend.audio.SpatialMode
 import com.koi.ui.R
-import com.koi.ui.model.*
-import com.koi.ui.theme.*
-import com.koi.ui.viewmodel.PlaybackUiState
+import com.koi.ui.components.HorizontalMediaShelf
+import com.koi.ui.components.KoiOfflineBanner
+import com.koi.ui.components.KoiPatternArtwork
+import com.koi.ui.components.KoiPlaybackErrorBanner
+import com.koi.ui.components.KoiScalePlaceholder
+import com.koi.ui.components.ShelfCardItem
+import com.koi.ui.components.SwimmingKoiGlyph
+import com.koi.ui.components.TrackListItem
+import com.koi.ui.components.TutorialTarget
+import com.koi.ui.model.Album
+import com.koi.ui.model.Playlist
+import com.koi.ui.model.SoundStation
+import com.koi.ui.model.Track
+import com.koi.ui.theme.KoiSpacing
+import com.koi.ui.theme.KoiTheme
+import com.koi.ui.theme.KoiTypeTokens
+import com.koi.ui.theme.tabularNums
+import java.util.Calendar
 
+/**
+ * Stitch Screens 03 & 04: Home (Midnight Koi & Sakura Daylight).
+ * Features asymmetric quiet-luxury editorial sections:
+ * 1. Illustrated Nocturnal / Sakura Pond Hero with Audio Studio & Profile controls
+ * 2. Continue Listening card + Lyrics / 8D quick triggers
+ * 3. Staggered 2-column Recently Played cards
+ * 4. Numbered Favorites list (hairline-divided rows)
+ * 5. Full-bleed Recommended mix feature + Made For You shelves
+ * 6. Curated Pond Stations & New Discoveries
+ */
 @Composable
 fun HomeScreen(
-    uiState: PlaybackUiState,
-    dspConfig: AudioDspConfig,
-    spectrumBands: FloatArray = FloatArray(10) { 0f },
-    rotationAngleDegrees: Float = 0f,
+    username: String,
+    currentTrack: Track,
+    isPlaying: Boolean,
+    spatialMode: SpatialMode,
+    isOnline: Boolean,
+    playbackError: String?,
+    recentlyPlayed: List<Album>,
+    recentTracks: List<Track>,
+    favoriteTracks: List<Track>,
+    madeForYou: List<Playlist>,
+    soundStations: List<SoundStation>,
+    discoveryFeed: List<Track>,
+    sleepTimerRemainingSeconds: Int,
+    onResumeCurrentClick: () -> Unit,
+    onOpenFullPlayer: () -> Unit,
     onTrackClick: (Track, List<Track>) -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit,
-    onSkipPrevious: () -> Unit,
     onToggleLike: (Track) -> Unit,
-    onSelectSpatialMode: (SpatialMode) -> Unit,
-    onConfigChange: (AudioDspConfig) -> Unit,
-    onOpenProfileSelector: () -> Unit,
-    onOpenEqualizer: () -> Unit = {},
-    onOpenSleepTimer: () -> Unit,
-    onSelectStation: (SoundStation) -> Unit,
+    onMoreTrackClick: (Track) -> Unit,
     onPlaylistClick: (Playlist) -> Unit,
-    onSearchClick: () -> Unit = {},
-    onOpenDownloadManager: () -> Unit = {},
-    onProfileClick: () -> Unit,
-    onSettingsClick: () -> Unit = onProfileClick,
-    onOpenFullScreen: () -> Unit,
+    onAlbumClick: (Album) -> Unit,
+    onStationClick: (SoundStation) -> Unit,
+    onOpenAudioStudio: () -> Unit,
+    onCycleSpatialMode: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onRetryPlayback: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onTargetPositioned: (TutorialTarget, Rect) -> Unit = { _, _ -> },
-    tutorialStep: Int? = null,
     modifier: Modifier = Modifier
 ) {
-    val listState = rememberLazyListState()
-
-    // Smoothly scroll to the target feature when the active tutorial step changes
-    LaunchedEffect(tutorialStep) {
-        if (tutorialStep == 0 || tutorialStep == 1) {
-            listState.animateScrollToItem(0)
+    val colors = KoiTheme.colors
+    val greeting = remember(colors.isDark) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when {
+            hour < 12 -> "Good morning"
+            hour < 18 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
+    val jpSubtitle = if (colors.isDark) "今夜の池 · 今聴いている" else "桜の朝 · 聴き始める"
+    val heroRes = if (colors.isDark) R.drawable.pond_hero_night else R.drawable.pond_hero_day
+    val recentCards = remember(recentTracks, recentlyPlayed) {
+        if (recentTracks.isNotEmpty()) {
+            recentTracks.take(4).map { track ->
+                RecentPondCardModel(
+                    id = track.id,
+                    title = track.title,
+                    subtitle = track.artist,
+                    thumbnailUrl = track.thumbnailUrl,
+                    onClick = { onTrackClick(track, recentTracks) }
+                )
+            }
+        } else {
+            recentlyPlayed.take(4).map { album ->
+                RecentPondCardModel(
+                    id = album.id,
+                    title = album.title,
+                    subtitle = album.artist,
+                    thumbnailUrl = album.thumbnailUrl,
+                    onClick = { onAlbumClick(album) }
+                )
+            }
         }
     }
 
     LazyColumn(
-        state = listState,
         modifier = modifier
             .fillMaxSize()
-            .background(RogObsidian),
-        contentPadding = PaddingValues(bottom = 140.dp)
+            .background(colors.surface)
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(bottom = 176.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
-        // --- 1. MINIMAL HEADER BAR ---
+        // 1. Nocturnal / Sakura Illustrated Pond Hero
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = KoiSpacing.PageMargin)
+                    .padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // Editorial Top Greeting Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Brand + Live Spatial Pill
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { onProfileClick() }
-                    ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Koi",
-                            fontSize = 22.sp,
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = RogTextGold,
-                            letterSpacing = 1.sp
+                            text = jpSubtitle,
+                            style = KoiTypeTokens.JpAccent,
+                            color = colors.subtleGold
                         )
-                        if (dspConfig.spatialMode != SpatialMode.OFF) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (username.isNotBlank()) "$greeting, $username" else greeting,
+                            style = KoiTypeTokens.HeadlineLg,
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (sleepTimerRemainingSeconds > 0) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(RogGoldDim)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceContainer)
+                                    .border(1.dp, colors.primary.copy(alpha = 0.65f), CircleShape)
+                                    .clickable { onOpenSleepTimer() }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (dspConfig.spatialMode == SpatialMode.MODE_16D) "16D" else "8D",
-                                    fontSize = 10.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = RogTextGold
+                                    text = "${sleepTimerRemainingSeconds / 60}:${(sleepTimerRemainingSeconds % 60).toString().padStart(2, '0')}",
+                                    style = KoiTypeTokens.LabelMd.tabularNums(),
+                                    color = colors.primary
                                 )
                             }
-                        }
-                    }
-
-                    // Action Controls
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        // Sleep Timer Action
-                        if (uiState.sleepTimerRemainingSeconds > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onOpenSleepTimer() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Bedtime,
-                                        contentDescription = "Sleep Timer",
-                                        tint = RogTextGold,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "${(uiState.sleepTimerRemainingSeconds + 59) / 60}m",
-                                        fontSize = 11.sp,
-                                        fontFamily = CircularFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        color = RogTextGold
-                                    )
-                                }
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onOpenSleepTimer() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Bedtime,
-                                    contentDescription = "Sleep Timer",
-                                    tint = RogTextSecondary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-
-                        // Download Manager Shortcut (No button background)
-                        val isDownloading = uiState.activeDownload.isDownloading
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable { onOpenDownloadManager() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_download),
-                                contentDescription = "Download Manager",
-                                tint = if (isDownloading) RogGoldPrimary else RogTextPrimary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-
-                        // Settings Button (No button background)
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable { onSettingsClick() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_settings),
-                                contentDescription = "Settings",
-                                tint = RogTextPrimary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // --- 2. LIVE AUDIO DECK (HERO FEATURE CARD) ---
-        item {
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 20.dp, vertical = 6.dp)
-                    .fillMaxWidth()
-                    .onGloballyPositioned { coords -> onTargetPositioned(TutorialTarget.HERO_AUDIO_STUDIO, coords.boundsInRoot()) }
-                    .clip(RoundedCornerShape(28.dp))
-            ) {
-                // Background Image: The vibrant Koi pond with water ripples starting from bottom-left corner
-                Image(
-                    painter = painterResource(id = R.drawable.koi_notification_bg),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.BottomStart,
-                    modifier = Modifier.matchParentSize()
-                )
-
-                // Aquatic Scrim Overlay for optimal contrast and deep water vibrance
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0x9905141C),
-                                    Color(0x4005141C),
-                                    Color(0xB005141C)
-                                )
-                            )
-                        )
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    // Top Row: Album Cover + Track Meta + Like
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned { coords -> onTargetPositioned(TutorialTarget.LYRICS_AND_FIXES, coords.boundsInRoot()) }
-                            .clickable { onOpenFullScreen() },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AsyncImage(
-                            model = uiState.currentTrack.thumbnailUrl,
-                            contentDescription = uiState.currentTrack.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(RogSurfaceMedium)
-                        )
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = uiState.currentTrack.title,
-                                fontSize = 16.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = RogTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = uiState.currentTrack.artist,
-                                fontSize = 12.5.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                color = RogTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
 
                         IconButton(
-                            onClick = { onToggleLike(uiState.currentTrack) },
-                            modifier = Modifier.size(38.dp)
+                            onClick = onOpenProfile,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceContainer)
+                                .border(1.dp, colors.outline, CircleShape)
                         ) {
                             Icon(
-                                painter = painterResource(
-                                    id = if (uiState.currentTrack.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart
-                                ),
-                                contentDescription = "Like",
-                                tint = if (uiState.currentTrack.isLiked) RogTextGold else RogTextSecondary,
+                                painter = painterResource(id = R.drawable.ic_chart),
+                                contentDescription = "Listening profile & stats",
+                                tint = colors.onSurface,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Subtle Immersive Live Spectrum Strip on Hero Card
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(18.dp)
-                    ) {
-                        val barCount = 10
-                        val gap = 5.dp.toPx()
-                        val barW = (size.width - gap * (barCount - 1)) / barCount
-                        val active = uiState.isPlaying && dspConfig.masterEnabled && !dspConfig.abBypass
-                        for (i in 0 until barCount) {
-                            val amp = if (active && i < spectrumBands.size) spectrumBands[i].coerceIn(0.12f, 1f) else 0.14f
-                            val barH = size.height * amp
-                            drawRoundRect(
-                                color = if (active) RogTextGold.copy(alpha = 0.55f) else RogTextMuted.copy(alpha = 0.25f),
-                                topLeft = androidx.compose.ui.geometry.Offset(i * (barW + gap), size.height - barH),
-                                size = androidx.compose.ui.geometry.Size(barW, barH),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                            )
+                // Illustrated Pond Hero Card
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(228.dp)
+                        .onGloballyPositioned { coords ->
+                            onTargetPositioned(TutorialTarget.POND_HERO_REDESIGN, coords.boundsInRoot())
                         }
-                    }
+                        .clip(RoundedCornerShape(32.dp))
+                        .border(1.dp, colors.outline, RoundedCornerShape(32.dp))
+                        .clickable { onOpenFullPlayer() }
+                ) {
+                    Image(
+                        painter = painterResource(id = heroRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.surface.copy(alpha = 0.22f),
+                                        colors.surface.copy(alpha = 0.48f),
+                                        colors.surface.copy(alpha = 0.92f)
+                                    )
+                                )
+                            )
+                    )
 
-                    // Middle: Inline 360° Spatial Audio Segmented Switcher (translucent background)
+                    // Top Spatial Studio Chip inside Hero
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(RogSurfaceMedium.copy(alpha = 0.52f))
-                            .padding(3.dp),
+                            .padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val spatialModes = listOf(
-                            SpatialMode.OFF to "STEREO",
-                            SpatialMode.MODE_8D to "8D",
-                            SpatialMode.MODE_16D to "16D"
-                        )
-
-                        spatialModes.forEach { (mode, label) ->
-                            val isSelected = dspConfig.spatialMode == mode
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) RogSurfaceHighlight.copy(alpha = 0.65f) else Color.Transparent)
-                                    .clickable { onSelectSpatialMode(mode) }
-                                    .padding(vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) RogTextGold else RogTextSecondary
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Progress Line
-                    val duration = uiState.currentTrack.durationSeconds.toFloat().coerceAtLeast(1f)
-                    val progress = (uiState.currentPositionSeconds / duration).coerceIn(0f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(RogSurfaceMedium.copy(alpha = 0.35f))
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(progress)
-                                .fillMaxHeight()
-                                .background(RogGoldPrimary)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Bottom Row: Profile Tag & Playback Controls
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Visual Profile & EQ Quick Chips
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f, fill = false)
+                                .defaultMinSize(minHeight = 36.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceContainerHigh.copy(alpha = 0.92f))
+                                .border(1.dp, colors.outline, CircleShape)
+                                .clickable { onOpenAudioStudio() }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(RogSurfaceMedium.copy(alpha = 0.6f))
-                                    .clickable { onOpenProfileSelector() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = "Profile",
-                                    tint = RogTextGold,
-                                    modifier = Modifier.size(12.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (spatialMode != SpatialMode.OFF) colors.success else colors.subtleGold)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = dspConfig.activeProfile.label,
-                                    fontSize = 10.5.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = RogTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (dspConfig.eqEnabled && !dspConfig.abBypass) RogGoldDim
-                                        else RogSurfaceMedium.copy(alpha = 0.6f)
-                                    )
-                                    .clickable { onOpenEqualizer() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = "Equalizer",
-                                    tint = if (dspConfig.eqEnabled && !dspConfig.abBypass) RogTextGold else RogTextSecondary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (dspConfig.eqEnabled && !dspConfig.abBypass) dspConfig.eqPreset else "EQ",
-                                    fontSize = 10.5.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (dspConfig.eqEnabled && !dspConfig.abBypass) RogTextGold else RogTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = when (spatialMode) {
+                                        SpatialMode.OFF -> "Stereo · Audio Studio"
+                                        SpatialMode.MODE_8D -> "8D Spatial On"
+                                        SpatialMode.MODE_16D -> "16D Dual On"
+                                    },
+                                    style = KoiTypeTokens.LabelMd,
+                                    color = colors.onSurface
                                 )
                             }
                         }
 
-                        // Playback Buttons
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        SwimmingKoiGlyph(
+                            color = colors.primary,
+                            modifier = Modifier.size(width = 24.dp, height = 12.dp)
+                        )
+                    }
+
+                    // Bottom Featured Pond Prompt + Play Pill
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .padding(18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = if (isPlaying) "NOW SWIMMING" else "QUIET POND",
+                                style = KoiTypeTokens.LabelMd,
+                                color = colors.primary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = currentTrack.title,
+                                style = KoiTypeTokens.HeadlineMd,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = currentTrack.artist,
+                                style = KoiTypeTokens.BodyMd,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Surface(
+                            onClick = onResumeCurrentClick,
+                            shape = CircleShape,
+                            color = colors.primary,
+                            modifier = Modifier.size(52.dp)
                         ) {
-                            IconButton(
-                                onClick = onSkipPrevious,
-                                modifier = Modifier.size(34.dp)
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_skip_back),
-                                    contentDescription = "Previous",
-                                    tint = RogTextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(RogGoldPrimary)
-                                    .clickable { onTogglePlayPause() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(
-                                        id = if (uiState.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-                                    ),
-                                    contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                                    tint = RogObsidian,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = onSkipNext,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_skip_next),
-                                    contentDescription = "Next",
-                                    tint = RogTextSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    painter = painterResource(id = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = colors.onPrimary,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -517,90 +339,120 @@ fun HomeScreen(
             }
         }
 
-        // --- 3. STATIONS ---
+        // System Status Banners (Offline / Playback Error)
+        if (!isOnline) {
+            item {
+                KoiOfflineBanner(
+                    onDownloadsClick = onOpenDownloads,
+                    modifier = Modifier.padding(horizontal = KoiSpacing.PageMargin)
+                )
+            }
+        }
+        if (!playbackError.isNullOrBlank()) {
+            item {
+                KoiPlaybackErrorBanner(
+                    message = playbackError,
+                    onRetryClick = onRetryPlayback,
+                    modifier = Modifier.padding(horizontal = KoiSpacing.PageMargin)
+                )
+            }
+        }
+
+        // 2. Continue Listening Card
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 10.dp)
+                    .padding(horizontal = KoiSpacing.PageMargin),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Stations",
-                    fontSize = 15.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = RogTextPrimary,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
+                SectionEditorialHeader(jp = "聴き続ける", title = "Continue listening")
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(uiState.soundStations.size) { idx ->
-                        val station = uiState.soundStations[idx]
-                        SoundStationCard(
-                            station = station,
-                            onClick = { onSelectStation(station) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // --- 4. PLAYLISTS ---
-        if (uiState.libraryPlaylists.isNotEmpty()) {
-            item {
-                Column(
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = colors.surfaceContainer,
+                    border = BorderStroke(1.dp, colors.outline),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp)
+                        .clickable { onOpenFullPlayer() }
                 ) {
-                    Text(
-                        text = "Playlists",
-                        fontSize = 15.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary,
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        uiState.libraryPlaylists.forEach { playlist ->
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(RogSurfaceDark)
-                                    .clickable { onPlaylistClick(playlist) }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    painter = painterResource(
-                                        id = if (playlist.isLikedSongs) R.drawable.ic_heart_filled else R.drawable.ic_library
-                                    ),
-                                    contentDescription = playlist.title,
-                                    tint = RogTextGold,
-                                    modifier = Modifier.size(16.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(colors.surfaceContainerHigh)
+                                .border(1.dp, colors.outline, RoundedCornerShape(18.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!currentTrack.thumbnailUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = currentTrack.thumbnailUrl,
+                                    contentDescription = currentTrack.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = playlist.title,
-                                    fontSize = 13.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = RogTextPrimary
-                                )
+                            } else {
+                                KoiScalePlaceholder(modifier = Modifier.fillMaxSize())
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentTrack.title,
+                                style = KoiTypeTokens.TitleLg,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = currentTrack.artist,
+                                style = KoiTypeTokens.BodyMd,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceContainerHigh)
+                                        .border(1.dp, colors.outline, CircleShape)
+                                        .clickable { onOpenFullPlayer() }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Player & Lyrics",
+                                        style = KoiTypeTokens.LabelMd,
+                                        color = colors.onSurface
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceContainerHigh)
+                                        .border(1.dp, colors.outline, CircleShape)
+                                        .clickable { onCycleSpatialMode() }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = when (spatialMode) {
+                                            SpatialMode.OFF -> "Spatial"
+                                            SpatialMode.MODE_8D -> "8D"
+                                            SpatialMode.MODE_16D -> "16D"
+                                        },
+                                        style = KoiTypeTokens.LabelMd,
+                                        color = if (spatialMode != SpatialMode.OFF) colors.success else colors.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -608,152 +460,331 @@ fun HomeScreen(
             }
         }
 
-        // --- 5. DISCOVER ---
-        item {
-            Text(
-                text = "Discover",
-                fontSize = 15.sp,
-                fontFamily = CircularFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = RogTextPrimary,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-            )
+        // 3. 2-Column Recently Played Grid (Level-aligned rows)
+        if (recentCards.isNotEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = KoiSpacing.PageMargin),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SectionEditorialHeader(jp = "最近", title = "Recently played")
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        recentCards.chunked(2).forEach { rowCards ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                rowCards.forEach { card ->
+                                    StaggeredPondCard(
+                                        card = card,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                                if (rowCards.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        val feedTracks = if (uiState.discoveryFeed.isNotEmpty()) {
-            uiState.discoveryFeed
-        } else {
-            uiState.madeForYou.flatMap { it.tracks }.distinctBy { it.id }
+        // 4. Numbered Favorites List
+        if (favoriteTracks.isNotEmpty()) {
+            item {
+                SectionEditorialHeader(
+                    jp = "お気に入り",
+                    title = "Favorites",
+                    modifier = Modifier.padding(horizontal = KoiSpacing.PageMargin)
+                )
+            }
+            itemsIndexed(favoriteTracks.take(4)) { index, track ->
+                TrackListItem(
+                    track = track,
+                    isPlaying = track.id == currentTrack.id && isPlaying,
+                    trackNumber = index + 1,
+                    showCover = true,
+                    showDivider = index < favoriteTracks.take(4).lastIndex,
+                    onClick = { onTrackClick(track, favoriteTracks) },
+                    onToggleLike = { onToggleLike(track) },
+                    onMoreClick = { onMoreTrackClick(track) }
+                )
+            }
         }
 
-        itemsIndexed(feedTracks.take(20)) { _, track ->
-            DiscoveryFeedItem(
-                track = track,
-                isCurrentTrack = track.id == uiState.currentTrack.id,
-                onClick = { onTrackClick(track, feedTracks) },
-                onLikeClick = { onToggleLike(track) },
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 3.dp)
-            )
+        // 5. Recommended Feature Banner + Mixes Shelf
+        if (madeForYou.isNotEmpty()) {
+            val featuredMix = madeForYou.first()
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = KoiSpacing.PageMargin),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SectionEditorialHeader(jp = "おすすめ", title = "Recommended")
+
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = colors.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, colors.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPlaylistClick(featuredMix) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(colors.surfaceContainer)
+                                    .border(1.dp, colors.outline, RoundedCornerShape(20.dp))
+                            ) {
+                                if (!featuredMix.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = featuredMix.thumbnailUrl,
+                                        contentDescription = featuredMix.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    KoiPatternArtwork(
+                                        variantIndex = featuredMix.id.hashCode(),
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "MADE FOR YOU",
+                                    style = KoiTypeTokens.LabelMd,
+                                    color = colors.primary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = featuredMix.title,
+                                    style = KoiTypeTokens.HeadlineMd,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (featuredMix.description.isNotBlank()) {
+                                    Text(
+                                        text = featuredMix.description,
+                                        style = KoiTypeTokens.BodyMd,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (madeForYou.size > 1) {
+                item {
+                    HorizontalMediaShelf(
+                        title = "Curated mixes",
+                        items = madeForYou.drop(1).map { pl ->
+                            ShelfCardItem(
+                                id = pl.id,
+                                title = pl.title,
+                                subtitle = pl.description.ifBlank { pl.creator },
+                                thumbnailUrl = pl.thumbnailUrl
+                            )
+                        },
+                        onItemClick = { shelf ->
+                            madeForYou.find { it.id == shelf.id }?.let(onPlaylistClick)
+                        }
+                    )
+                }
+            }
+        }
+
+        // 6. Pond Stations
+        if (soundStations.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionEditorialHeader(
+                        jp = "音の波",
+                        title = "Pond stations",
+                        modifier = Modifier.padding(horizontal = KoiSpacing.PageMargin)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = KoiSpacing.PageMargin),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(soundStations, key = { it.id }) { station ->
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = colors.surfaceContainer,
+                                border = BorderStroke(1.dp, colors.outline),
+                                modifier = Modifier
+                                    .width(190.dp)
+                                    .clickable { onStationClick(station) }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = station.tag,
+                                        style = KoiTypeTokens.LabelMd,
+                                        color = colors.primary
+                                    )
+                                    Text(
+                                        text = station.title,
+                                        style = KoiTypeTokens.TitleLg,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = station.subtitle,
+                                        style = KoiTypeTokens.BodyMd,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 7. New Discoveries
+        if (discoveryFeed.isNotEmpty()) {
+            item {
+                SectionEditorialHeader(
+                    jp = "発見",
+                    title = "New discoveries",
+                    modifier = Modifier.padding(horizontal = KoiSpacing.PageMargin)
+                )
+            }
+            itemsIndexed(discoveryFeed.take(8)) { index, track ->
+                TrackListItem(
+                    track = track,
+                    isPlaying = track.id == currentTrack.id && isPlaying,
+                    showDivider = index < discoveryFeed.take(8).lastIndex,
+                    onClick = { onTrackClick(track, discoveryFeed) },
+                    onToggleLike = { onToggleLike(track) },
+                    onMoreClick = { onMoreTrackClick(track) }
+                )
+            }
         }
     }
 }
 
-@Composable
-private fun SoundStationCard(
-    station: SoundStation,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .width(158.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(RogSurfaceDark)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-            Text(
-                text = station.tag,
-                fontSize = 9.sp,
-                fontFamily = CircularFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = RogTextGold
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = station.title,
-                fontSize = 13.sp,
-                fontFamily = CircularFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = RogTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(RogSurfaceHighlight),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_play),
-                contentDescription = "Play",
-                tint = RogTextGold,
-                modifier = Modifier.size(11.dp)
-            )
-        }
-    }
-}
+private data class RecentPondCardModel(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val thumbnailUrl: String?,
+    val onClick: () -> Unit
+)
 
 @Composable
-private fun DiscoveryFeedItem(
-    track: Track,
-    isCurrentTrack: Boolean,
-    onClick: () -> Unit,
-    onLikeClick: () -> Unit,
+private fun StaggeredPondCard(
+    card: RecentPondCardModel,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    val colors = KoiTheme.colors
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.dp, colors.outline),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isCurrentTrack) RogSurfaceDark else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable { card.onClick() }
     ) {
-        AsyncImage(
-            model = track.thumbnailUrl,
-            contentDescription = track.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(RogSurfaceHighlight)
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.1f)
+                    .background(colors.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!card.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = card.thumbnailUrl,
+                        contentDescription = card.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    KoiPatternArtwork(
+                        variantIndex = card.id.hashCode(),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = card.title,
+                    style = KoiTypeTokens.TitleMd,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = card.subtitle,
+                    style = KoiTypeTokens.LabelMd,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionEditorialHeader(
+    jp: String,
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = KoiTheme.colors
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = jp,
+            style = KoiTypeTokens.JpAccent,
+            color = colors.subtleGold
         )
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                fontSize = 14.sp,
-                fontFamily = CircularFontFamily,
-                fontWeight = if (isCurrentTrack) FontWeight.Bold else FontWeight.Medium,
-                color = if (isCurrentTrack) RogTextGold else RogTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = track.artist,
-                fontSize = 12.sp,
-                fontFamily = CircularFontFamily,
-                fontWeight = FontWeight.Normal,
-                color = RogTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(
-            onClick = onLikeClick,
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                painter = painterResource(
-                    id = if (track.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart
-                ),
-                contentDescription = "Like",
-                tint = if (track.isLiked) RogTextGold else RogTextSecondary,
-                modifier = Modifier.size(17.dp)
-            )
-        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = title,
+            style = KoiTypeTokens.HeadlineMd,
+            color = colors.onSurface
+        )
     }
 }

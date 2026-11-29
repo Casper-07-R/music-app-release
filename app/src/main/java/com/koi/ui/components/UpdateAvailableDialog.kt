@@ -1,7 +1,12 @@
 package com.koi.ui.components
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,13 +22,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -35,14 +60,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.koi.backend.update.GitHubAsset
 import com.koi.backend.update.GitHubRelease
 import com.koi.backend.update.UpdateUiState
 import com.koi.ui.R
-import com.koi.ui.theme.*
+import com.koi.ui.theme.KoiAccent
+import com.koi.ui.theme.KoiTheme
+import com.koi.ui.theme.KoiThemeMode
+import com.koi.ui.theme.KoiTypeTokens
+import com.koi.ui.theme.SakuraOnSurface
+import com.koi.ui.theme.SakuraOnSurfaceVariant
+import com.koi.ui.theme.SoftStone
+import com.koi.ui.theme.WarmIvory
+import com.koi.ui.theme.DeepIndigo
+import com.koi.ui.theme.MidnightOnSurface
+import com.koi.ui.theme.MidnightOnSurfaceVariant
+import com.koi.ui.theme.PondBlack
+import com.koi.ui.theme.tabularNums
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -57,6 +93,7 @@ fun UpdateAvailableDialog(
     onInstallUpdate: (File) -> Unit,
     onLater: () -> Unit
 ) {
+    val colors = KoiTheme.colors
     Dialog(
         onDismissRequest = onLater,
         properties = DialogProperties(
@@ -65,19 +102,10 @@ fun UpdateAvailableDialog(
         )
     ) {
         Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = RogObsidian,
-            tonalElevation = 12.dp,
-            border = BorderStroke(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        RogGoldPrimary.copy(alpha = 0.45f),
-                        RogDivider,
-                        RogSurfaceHighlight.copy(alpha = 0.3f)
-                    )
-                )
-            ),
+            shape = RoundedCornerShape(32.dp),
+            color = colors.surfaceContainer,
+            tonalElevation = 0.dp,
+            border = BorderStroke(1.dp, colors.outline),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp)
@@ -114,18 +142,14 @@ fun UpdateAvailableDialog(
                     )
                 }
 
-                else -> {
-                    // Other states do not render inside the dialog
-                }
+                else -> Unit
             }
         }
     }
 }
 
 /**
- * Highly interactive multi-page walkthrough for new update features.
- * Displays a separate page for each update detail with a "Next" button,
- * and on the final page reveals the "Update Now" and "Later" buttons.
+ * Interactive multi-page walkthrough for new update details.
  */
 @Composable
 private fun InteractiveUpdateWalkthrough(
@@ -135,6 +159,7 @@ private fun InteractiveUpdateWalkthrough(
     onUpdate: () -> Unit,
     onLater: () -> Unit
 ) {
+    val colors = KoiTheme.colors
     val coroutineScope = rememberCoroutineScope()
     val features = remember(release) {
         UpdateFeatureParser.parse(release)
@@ -149,16 +174,15 @@ private fun InteractiveUpdateWalkthrough(
             .padding(horizontal = 20.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // --- 1. Top Header Bar: Version Tag Pill & Close Button ---
+        // 1. Top Header Bar: Version Tag Pill & Close Button
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Pill with pulsing dot
             val infiniteTransition = rememberInfiniteTransition(label = "pulse")
             val pulseAlpha by infiniteTransition.animateFloat(
-                initialValue = 0.4f,
+                initialValue = 0.45f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(900, easing = FastOutSlowInEasing),
@@ -167,109 +191,89 @@ private fun InteractiveUpdateWalkthrough(
                 label = "dotPulse"
             )
 
-            Box(
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(RogGoldDim)
-                    .border(
-                        BorderStroke(0.8.dp, RogGoldPrimary.copy(alpha = 0.5f)),
-                        RoundedCornerShape(8.dp)
-                    )
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainerHigh)
+                    .border(1.dp, colors.outline, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(RogGoldPrimary.copy(alpha = pulseAlpha))
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "KOI ${release.tagName.uppercase()} • WHAT'S NEW",
-                        fontSize = 10.5.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogGoldChampagne,
-                        letterSpacing = 0.8.sp
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(colors.primary.copy(alpha = pulseAlpha))
+                )
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = "KOI ${release.tagName.uppercase()} • WHAT'S NEW",
+                    style = KoiTypeTokens.LabelMd,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.subtleGold
+                )
             }
 
-            // Dismiss / Close Icon
             IconButton(
                 onClick = onLater,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainerHigh)
+                    .border(1.dp, colors.outline, CircleShape)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Close,
+                    imageVector = Icons.Rounded.Close,
                     contentDescription = "Close",
-                    tint = RogTextSecondary,
-                    modifier = Modifier.size(19.dp)
+                    tint = colors.onSurface,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // --- 2. Segmented Progress Bar ---
+        // 2. Segmented Progress Bar
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             for (i in 0 until pageCount) {
                 val isCompleted = i <= pagerState.currentPage
-                val segmentColor = if (isCompleted) RogGoldPrimary else RogSurfaceHighlight
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(3.5.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(segmentColor)
+                        .clip(CircleShape)
+                        .background(if (isCompleted) colors.primary else colors.outline)
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Step Label & Quick Skip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "FEATURE ${pagerState.currentPage + 1} OF $pageCount",
-                fontSize = 11.sp,
-                fontFamily = CircularFontFamily,
+                text = "UPDATE ${pagerState.currentPage + 1} OF $pageCount",
+                style = KoiTypeTokens.LabelMd.tabularNums(),
                 fontWeight = FontWeight.Bold,
-                color = RogTextGold,
-                letterSpacing = 0.6.sp
+                color = colors.primary
             )
 
-            if (!isLastPage) {
-                Text(
-                    text = "Swipe or tap Next",
-                    fontSize = 11.sp,
-                    fontFamily = CircularFontFamily,
-                    color = RogTextMuted
-                )
-            } else {
-                Text(
-                    text = "Ready to install",
-                    fontSize = 11.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    color = RogGoldChampagne
-                )
-            }
+            Text(
+                text = if (!isLastPage) "Swipe or tap Next" else "Ready to install",
+                style = KoiTypeTokens.LabelMd,
+                color = if (!isLastPage) colors.onSurfaceVariant else colors.subtleGold
+            )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // --- 3. Horizontal Pager (Each Update Detail on Its Own Page) ---
+        // 3. Horizontal Pager
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -279,9 +283,8 @@ private fun InteractiveUpdateWalkthrough(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
             ) { pageIndex ->
-                val feature = features[pageIndex]
                 UpdateFeaturePage(
-                    feature = feature,
+                    feature = features[pageIndex],
                     currentVersion = currentVersion,
                     release = release
                 )
@@ -290,9 +293,8 @@ private fun InteractiveUpdateWalkthrough(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // --- 4. Bottom Action Bar: Next on earlier pages, Update Now / Later on final page ---
+        // 4. Bottom Action Bar
         if (!isLastPage) {
-            // Earlier Pages: [Back (if page > 0)] and [Next →]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -309,14 +311,13 @@ private fun InteractiveUpdateWalkthrough(
                             .height(48.dp)
                             .width(52.dp),
                         contentPadding = PaddingValues(0.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, RogDivider),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = RogTextSecondary)
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, colors.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Previous Feature",
-                            tint = RogTextSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -331,46 +332,40 @@ private fun InteractiveUpdateWalkthrough(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RogGoldPrimary,
-                        contentColor = Color.Black
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
                     )
                 ) {
                     Text(
                         text = "Next",
-                        fontSize = 14.5.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black
+                        style = KoiTypeTokens.LabelLg
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = "Next",
-                        tint = Color.Black,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Secondary option row: "Remind Me Later" & "Skip to Update"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
+                    .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
                     onClick = onLater,
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "Remind Me Later",
-                        fontSize = 12.sp,
-                        fontFamily = CircularFontFamily,
-                        color = RogTextMuted
+                        text = "Remind me later",
+                        style = KoiTypeTokens.LabelMd,
+                        color = colors.onSurfaceVariant
                     )
                 }
 
@@ -380,54 +375,46 @@ private fun InteractiveUpdateWalkthrough(
                             pagerState.animateScrollToPage(pageCount - 1)
                         }
                     },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "Skip to Update →",
-                        fontSize = 12.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = RogGoldChampagne
+                        text = "Skip to update →",
+                        style = KoiTypeTokens.LabelMd,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.subtleGold
                     )
                 }
             }
         } else {
-            // Final Page: Prominent "Update Now" and "Later" buttons
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Primary Action Button: UPDATE NOW
                 Button(
                     onClick = onUpdate,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RogGoldPrimary,
-                        contentColor = Color.Black
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Download,
+                        imageVector = Icons.Rounded.Download,
                         contentDescription = "Update Now",
-                        tint = Color.Black,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     val sizeLabel = if (apkAsset.size > 0) " • ${formatFileSize(apkAsset.size)}" else ""
                     Text(
                         text = "Update Now$sizeLabel",
-                        fontSize = 15.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black
+                        style = KoiTypeTokens.LabelLg.tabularNums()
                     )
                 }
 
-                // Secondary Navigation / Dismiss Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -441,17 +428,15 @@ private fun InteractiveUpdateWalkthrough(
                                 }
                             },
                             modifier = Modifier
-                                .weight(0.4f)
-                                .height(44.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, RogDivider),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = RogTextSecondary)
+                                .weight(0.42f)
+                                .height(46.dp),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, colors.outline),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
                         ) {
                             Text(
                                 text = "← Back",
-                                fontSize = 13.sp,
-                                fontFamily = CircularFontFamily,
-                                color = RogTextSecondary
+                                style = KoiTypeTokens.LabelMd
                             )
                         }
                     }
@@ -459,18 +444,15 @@ private fun InteractiveUpdateWalkthrough(
                     OutlinedButton(
                         onClick = onLater,
                         modifier = Modifier
-                            .weight(if (pageCount > 1) 0.6f else 1f)
-                            .height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, RogDivider),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = RogTextSecondary)
+                            .weight(if (pageCount > 1) 0.58f else 1f)
+                            .height(46.dp),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, colors.outline),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurfaceVariant)
                     ) {
                         Text(
                             text = "Later",
-                            fontSize = 13.5.sp,
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            color = RogTextSecondary
+                            style = KoiTypeTokens.LabelLg
                         )
                     }
                 }
@@ -479,9 +461,6 @@ private fun InteractiveUpdateWalkthrough(
     }
 }
 
-/**
- * A dedicated page for a single update detail with rich interactive elements.
- */
 @Composable
 private fun UpdateFeaturePage(
     feature: UpdateFeatureItem,
@@ -489,6 +468,7 @@ private fun UpdateFeaturePage(
     release: GitHubRelease,
     modifier: Modifier = Modifier
 ) {
+    val colors = KoiTheme.colors
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -497,43 +477,37 @@ private fun UpdateFeaturePage(
     ) {
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Category Tag & High-impact Badge
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(feature.badgeColor.copy(alpha = 0.18f))
-                    .border(
-                        BorderStroke(0.7.dp, feature.badgeColor.copy(alpha = 0.5f)),
-                        RoundedCornerShape(6.dp)
-                    )
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .clip(CircleShape)
+                    .background(feature.badgeColor.copy(alpha = 0.16f))
+                    .border(1.dp, feature.badgeColor.copy(alpha = 0.50f), CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = feature.categoryLabel,
-                    fontSize = 10.sp,
-                    fontFamily = CircularFontFamily,
+                    style = KoiTypeTokens.LabelMd,
                     fontWeight = FontWeight.Bold,
-                    color = feature.badgeColor,
-                    letterSpacing = 0.6.sp
+                    color = feature.badgeColor
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(RogSurfaceHighlight)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainerHigh)
+                    .border(1.dp, colors.outline, CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = feature.tag,
-                    fontSize = 9.5.sp,
-                    fontFamily = CircularFontFamily,
+                    style = KoiTypeTokens.LabelMd,
                     fontWeight = FontWeight.Bold,
-                    color = RogTextGold
+                    color = colors.subtleGold
                 )
             }
 
@@ -541,85 +515,76 @@ private fun UpdateFeaturePage(
 
             Text(
                 text = "v$currentVersion → ${release.tagName}",
-                fontSize = 10.5.sp,
-                fontFamily = CircularFontFamily,
-                color = RogTextMuted
+                style = KoiTypeTokens.LabelMd.tabularNums(),
+                color = colors.onSurfaceVariant
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Feature Title
         Text(
             text = feature.title,
-            fontSize = 19.sp,
-            fontFamily = CircularFontFamily,
-            fontWeight = FontWeight.Bold,
-            color = RogTextPrimary,
-            lineHeight = 24.sp
+            style = KoiTypeTokens.HeadlineMd,
+            color = colors.onSurface
         )
 
         Spacer(modifier = Modifier.height(3.dp))
 
-        // Feature Subtitle
         Text(
             text = feature.subtitle,
-            fontSize = 12.5.sp,
-            fontFamily = CircularFontFamily,
-            color = RogTextSecondary,
-            lineHeight = 16.sp
+            style = KoiTypeTokens.BodyMd,
+            color = colors.onSurfaceVariant
         )
 
-        // --- INTERACTIVE FEATURE DEMO WIDGET ---
-        // Tailored interactive element allowing user to try and experience supported features.
+        Spacer(modifier = Modifier.height(12.dp))
+
         when (feature.type) {
+            UpdateFeatureType.VISUAL_THEME -> {
+                InteractiveThemePreviewDemo()
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             UpdateFeatureType.AUDIO_8D -> {
-                InteractiveAudio8DDemo(accentColor = feature.badgeColor)
+                InteractiveAudio8DDemo(accentColor = colors.primary)
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
             UpdateFeatureType.SLEEP_TIMER -> {
-                InteractiveSleepTimerDemo(accentColor = feature.badgeColor)
+                InteractiveSleepTimerDemo(accentColor = colors.primary)
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
             else -> Unit
         }
 
-        // Feature Explanation Card
-        Card(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(13.dp),
-            colors = CardDefaults.cardColors(containerColor = RogSurfaceMedium.copy(alpha = 0.6f)),
-            border = BorderStroke(0.6.dp, RogDivider.copy(alpha = 0.15f))
+            shape = RoundedCornerShape(20.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outline)
         ) {
             Text(
                 text = feature.description,
-                fontSize = 12.5.sp,
-                fontFamily = CircularFontFamily,
-                color = RogTextPrimary.copy(alpha = 0.95f),
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(12.dp)
+                style = KoiTypeTokens.BodyMd,
+                color = colors.onSurface,
+                modifier = Modifier.padding(14.dp)
             )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Pro Tip & Usage Hint
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(RogSurfaceSubtle)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.outline, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
             Text(
                 text = feature.tip,
-                fontSize = 11.sp,
-                fontFamily = CircularFontFamily,
-                color = RogTextSecondary,
-                lineHeight = 15.sp
+                style = KoiTypeTokens.LabelMd,
+                color = colors.subtleGold
             )
         }
 
@@ -628,13 +593,143 @@ private fun UpdateFeaturePage(
 }
 
 /**
- * Interactive 360° Binaural Audio Orbit & Soundwave Visualizer.
- * Lets users toggle and watch simulated 8D audio revolve around their head!
+ * Interactive preview card for Koi 2.0's dual-theme pond atmospheres & 4 Koi accents.
+ */
+@Composable
+private fun InteractiveThemePreviewDemo() {
+    val colors = KoiTheme.colors
+    var previewMode by remember {
+        mutableStateOf(if (colors.isDark) KoiThemeMode.MIDNIGHT_KOI else KoiThemeMode.SAKURA_DAYLIGHT)
+    }
+    var previewAccent by remember { mutableStateOf(colors.accent) }
+
+    val isDarkPreview = previewMode != KoiThemeMode.SAKURA_DAYLIGHT
+    val cardBg = if (isDarkPreview) PondBlack else WarmIvory
+    val cardSurface = if (isDarkPreview) DeepIndigo else SoftStone
+    val cardText = if (isDarkPreview) MidnightOnSurface else SakuraOnSurface
+    val cardSubtext = if (isDarkPreview) MidnightOnSurfaceVariant else SakuraOnSurfaceVariant
+    val accentColor = if (isDarkPreview) previewAccent.darkPrimary else previewAccent.lightPrimary
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = cardBg,
+        border = BorderStroke(1.dp, colors.outline)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ColorLens,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (isDarkPreview) "夜池 · Midnight Koi" else "桜昼 · Sakura Day",
+                        style = KoiTypeTokens.LabelMd,
+                        fontWeight = FontWeight.Bold,
+                        color = cardText
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        KoiThemeMode.MIDNIGHT_KOI to "Midnight",
+                        KoiThemeMode.SAKURA_DAYLIGHT to "Sakura"
+                    ).forEach { (mode, label) ->
+                        val selected = previewMode == mode
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) accentColor else cardSurface)
+                                .clickable { previewMode = mode }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = KoiTypeTokens.LabelMd,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) {
+                                    if (isDarkPreview) PondBlack else Color.White
+                                } else cardSubtext
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(cardSurface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = previewAccent.label,
+                        style = KoiTypeTokens.TitleMd,
+                        color = cardText
+                    )
+                    Text(
+                        text = "Tap a Koi swatch to preview",
+                        style = KoiTypeTokens.LabelMd,
+                        color = cardSubtext
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KoiAccent.values().forEach { accent ->
+                        val selected = accent == previewAccent
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) cardText else cardSubtext.copy(alpha = 0.4f),
+                                    shape = CircleShape
+                                )
+                                .clickable { previewAccent = accent }
+                                .padding(3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .background(accent.swatchColor)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive 360-degree Binaural Audio Orbit & Soundwave Visualizer.
  */
 @Composable
 private fun InteractiveAudio8DDemo(accentColor: Color) {
+    val colors = KoiTheme.colors
     var isSimulating by remember { mutableStateOf(true) }
-    var orbitSpeed by remember { mutableFloatStateOf(1f) } // 1f, 2f, 0.5f
+    var orbitSpeed by remember { mutableFloatStateOf(1f) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "8DAudioDemo")
     val orbitAngle by infiniteTransition.animateFloat(
@@ -650,59 +745,53 @@ private fun InteractiveAudio8DDemo(accentColor: Color) {
         label = "orbitAngle"
     )
 
-    // Animated sound equalizer wave heights
     val bar1 by infiniteTransition.animateFloat(0.2f, 0.9f, infiniteRepeatable(tween(380, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b1")
     val bar2 by infiniteTransition.animateFloat(0.4f, 1.0f, infiniteRepeatable(tween(290, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b2")
     val bar3 by infiniteTransition.animateFloat(0.3f, 0.85f, infiniteRepeatable(tween(440, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b3")
     val bar4 by infiniteTransition.animateFloat(0.5f, 0.95f, infiniteRepeatable(tween(340, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b4")
     val bar5 by infiniteTransition.animateFloat(0.35f, 0.8f, infiniteRepeatable(tween(410, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b5")
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = RogSurfaceDark),
-        border = BorderStroke(1.dp, RogDivider.copy(alpha = 0.25f))
+        shape = RoundedCornerShape(22.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outline)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Radar stage & revolving audio orb
             Box(
                 modifier = Modifier
-                    .size(130.dp)
+                    .size(126.dp)
                     .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Dashed circular orbit track
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val radius = size.minDimension / 2.3f
                     val center = Offset(size.width / 2f, size.height / 2f)
 
                     drawCircle(
-                        color = RogDivider.copy(alpha = 0.35f),
+                        color = colors.outline,
                         radius = radius,
                         center = center,
                         style = Stroke(
-                            width = 2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                            width = 1.6.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                         )
                     )
 
-                    // Draw moving sound orb if simulating
                     val currentRad = Math.toRadians((if (isSimulating) orbitAngle else 45f).toDouble())
                     val orbX = center.x + radius * cos(currentRad).toFloat()
                     val orbY = center.y + radius * sin(currentRad).toFloat()
 
-                    // Glow halo
                     drawCircle(
-                        color = accentColor.copy(alpha = 0.35f),
+                        color = accentColor.copy(alpha = 0.30f),
                         radius = 12.dp.toPx(),
                         center = Offset(orbX, orbY)
                     )
-                    // Core orb
                     drawCircle(
                         color = accentColor,
                         radius = 6.dp.toPx(),
@@ -710,43 +799,40 @@ private fun InteractiveAudio8DDemo(accentColor: Color) {
                     )
                 }
 
-                // Center Listener Icon
                 Box(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(RogSurfaceHighlight),
+                        .background(colors.surfaceContainerHigh)
+                        .border(1.dp, colors.outline, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_headphones),
                         contentDescription = "Listener",
-                        tint = RogTextGold,
-                        modifier = Modifier.size(24.dp)
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            // Sound position feedback
             val positionText = when {
                 !isSimulating -> "Simulation Paused"
-                orbitAngle in 315f..360f || orbitAngle in 0f..45f -> "🔊 Front (Direct Center)"
-                orbitAngle in 45f..135f -> "🎧 Right Ear (Binaural Panning)"
-                orbitAngle in 135f..225f -> "🔊 Behind You (Rear Dimension)"
-                else -> "🎧 Left Ear (Binaural Panning)"
+                orbitAngle in 315f..360f || orbitAngle in 0f..45f -> "Front (Direct Center)"
+                orbitAngle in 45f..135f -> "Right Ear (Binaural Panning)"
+                orbitAngle in 135f..225f -> "Rear Dimension (360° Orbit)"
+                else -> "Left Ear (Binaural Panning)"
             }
 
             Text(
                 text = positionText,
-                fontSize = 11.sp,
-                fontFamily = CircularFontFamily,
+                style = KoiTypeTokens.LabelMd,
                 fontWeight = FontWeight.Bold,
-                color = RogGoldChampagne
+                color = colors.subtleGold
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Animated Equalizer Visualizer Bars
             Row(
                 modifier = Modifier
                     .height(20.dp)
@@ -765,7 +851,7 @@ private fun InteractiveAudio8DDemo(accentColor: Color) {
                         modifier = Modifier
                             .width(5.dp)
                             .fillMaxHeight(frac)
-                            .clip(RoundedCornerShape(2.dp))
+                            .clip(CircleShape)
                             .background(accentColor)
                     )
                 }
@@ -773,55 +859,51 @@ private fun InteractiveAudio8DDemo(accentColor: Color) {
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Interactive Controls: Orbit Speed chips & Play/Pause toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Speed selection chips
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1f to "1x", 2f to "2x", 0.5f to "Slow").forEach { (speedVal, label) ->
                         val isSelected = orbitSpeed == speedVal
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isSelected) RogGoldPrimary else RogSurfaceHighlight)
+                                .clip(CircleShape)
+                                .background(if (isSelected) colors.primary else colors.surfaceContainerHigh)
+                                .border(1.dp, if (isSelected) colors.primary else colors.outline, CircleShape)
                                 .clickable { orbitSpeed = speedVal }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 10.sp,
-                                fontFamily = CircularFontFamily,
+                                style = KoiTypeTokens.LabelMd,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSelected) Color.Black else RogTextSecondary
+                                color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant
                             )
                         }
                     }
                 }
 
-                // Simulation Toggle
                 Button(
                     onClick = { isSimulating = !isSimulating },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isSimulating) RogSurfaceHighlight else RogGoldPrimary,
-                        contentColor = if (isSimulating) RogTextPrimary else Color.Black
+                        containerColor = if (isSimulating) colors.surfaceContainerHigh else colors.primary,
+                        contentColor = if (isSimulating) colors.onSurface else colors.onPrimary
                     )
                 ) {
                     Icon(
-                        imageVector = if (isSimulating) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        imageVector = if (isSimulating) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "Toggle Simulation",
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = if (isSimulating) "Pause" else "Simulate",
-                        fontSize = 11.sp,
-                        fontFamily = CircularFontFamily,
+                        style = KoiTypeTokens.LabelMd,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -832,22 +914,22 @@ private fun InteractiveAudio8DDemo(accentColor: Color) {
 
 /**
  * Interactive Sleep Timer Demo Widget.
- * Lets users tap duration chips and preview the smooth gradual fade-out curve.
  */
 @Composable
 private fun InteractiveSleepTimerDemo(accentColor: Color) {
+    val colors = KoiTheme.colors
     var selectedMinutes by remember { mutableIntStateOf(30) }
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = RogSurfaceDark),
-        border = BorderStroke(1.dp, RogDivider.copy(alpha = 0.25f))
+        shape = RoundedCornerShape(22.dp),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outline)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp)
+                .padding(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -856,33 +938,29 @@ private fun InteractiveSleepTimerDemo(accentColor: Color) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.Bedtime,
+                        imageVector = Icons.Rounded.Bedtime,
                         contentDescription = "Sleep Timer",
                         tint = accentColor,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Try Bedtime Duration:",
-                        fontSize = 12.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary
+                        text = "3-Ring Sleep Dial",
+                        style = KoiTypeTokens.LabelLg,
+                        color = colors.onSurface
                     )
                 }
 
                 Text(
-                    text = "$selectedMinutes mins selected",
-                    fontSize = 11.5.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "${selectedMinutes}m selected",
+                    style = KoiTypeTokens.LabelMd.tabularNums(),
+                    fontWeight = FontWeight.Bold,
                     color = accentColor
                 )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Duration Chips
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -892,14 +970,12 @@ private fun InteractiveSleepTimerDemo(accentColor: Color) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSelected) accentColor else RogSurfaceMedium)
+                            .clip(CircleShape)
+                            .background(if (isSelected) accentColor else colors.surfaceContainerHigh)
                             .border(
-                                BorderStroke(
-                                    0.8.dp,
-                                    if (isSelected) accentColor else RogDivider.copy(alpha = 0.2f)
-                                ),
-                                RoundedCornerShape(8.dp)
+                                1.dp,
+                                if (isSelected) accentColor else colors.outline,
+                                CircleShape
                             )
                             .clickable { selectedMinutes = mins }
                             .padding(vertical = 8.dp),
@@ -907,10 +983,9 @@ private fun InteractiveSleepTimerDemo(accentColor: Color) {
                     ) {
                         Text(
                             text = "${mins}m",
-                            fontSize = 12.sp,
-                            fontFamily = CircularFontFamily,
+                            style = KoiTypeTokens.LabelMd.tabularNums(),
                             fontWeight = FontWeight.Bold,
-                            color = if (isSelected) Color.Black else RogTextPrimary
+                            color = if (isSelected) colors.onPrimary else colors.onSurface
                         )
                     }
                 }
@@ -918,57 +993,51 @@ private fun InteractiveSleepTimerDemo(accentColor: Color) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Gradual Volume Fade-out Curve Indicator
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(RogSurfaceSubtle)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceContainerHigh)
                     .padding(10.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "Volume Fade Curve",
-                            fontSize = 10.5.sp,
-                            fontFamily = CircularFontFamily,
+                            style = KoiTypeTokens.LabelMd,
                             fontWeight = FontWeight.Bold,
-                            color = RogGoldChampagne
+                            color = colors.subtleGold
                         )
                         Text(
-                            text = "100% ➔ 0% smoothly",
-                            fontSize = 10.5.sp,
-                            fontFamily = CircularFontFamily,
-                            color = RogTextSecondary
+                            text = "100% → 0% final 60s",
+                            style = KoiTypeTokens.LabelMd,
+                            color = colors.onSurfaceVariant
                         )
                     }
 
-                    // Tapered gradient bar simulating gentle fade-out
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
+                            .clip(CircleShape)
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        RogGoldPrimary,
-                                        RogGoldChampagne,
-                                        RogSurfaceHighlight.copy(alpha = 0.3f)
+                                        colors.primary,
+                                        colors.subtleGold,
+                                        colors.outline.copy(alpha = 0.35f)
                                     )
                                 )
                             )
                     )
 
                     Text(
-                        text = "💤 Music gently tapers down over the final 3 minutes without abrupt cutoffs.",
-                        fontSize = 11.sp,
-                        fontFamily = CircularFontFamily,
-                        color = RogTextSecondary,
-                        lineHeight = 15.sp
+                        text = "Rotate Hours, Minutes, and Seconds rings smoothly with gentle fade-out.",
+                        style = KoiTypeTokens.LabelMd,
+                        color = colors.onSurfaceVariant
                     )
                 }
             }
@@ -985,6 +1054,7 @@ private fun DownloadingUpdateContent(
     onCancel: () -> Unit,
     onLater: () -> Unit
 ) {
+    val colors = KoiTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1007,14 +1077,14 @@ private fun DownloadingUpdateContent(
                 .scale(pulseScale)
                 .size(62.dp)
                 .clip(CircleShape)
-                .background(RogGoldPrimary.copy(alpha = 0.18f))
-                .border(BorderStroke(1.dp, RogGoldPrimary.copy(alpha = 0.4f)), CircleShape),
+                .background(colors.primary.copy(alpha = 0.16f))
+                .border(1.dp, colors.primary, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.Download,
+                imageVector = Icons.Rounded.Download,
                 contentDescription = "Downloading",
-                tint = RogGoldPrimary,
+                tint = colors.primary,
                 modifier = Modifier.size(30.dp)
             )
         }
@@ -1022,11 +1092,9 @@ private fun DownloadingUpdateContent(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Downloading Update...",
-            fontSize = 20.sp,
-            fontFamily = CircularFontFamily,
-            fontWeight = FontWeight.Bold,
-            color = RogTextPrimary,
+            text = "Downloading Update",
+            style = KoiTypeTokens.HeadlineMd,
+            color = colors.onSurface,
             textAlign = TextAlign.Center
         )
 
@@ -1034,9 +1102,8 @@ private fun DownloadingUpdateContent(
 
         Text(
             text = release.name ?: release.tagName,
-            fontSize = 13.sp,
-            fontFamily = CircularFontFamily,
-            color = RogTextSecondary,
+            style = KoiTypeTokens.BodyMd,
+            color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1044,21 +1111,19 @@ private fun DownloadingUpdateContent(
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // Progress Bar with Gradient
         val progressFraction = if (progress >= 0f) progress.coerceIn(0f, 1f) else 0f
         LinearProgressIndicator(
             progress = { progressFraction },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp)),
-            color = RogGoldPrimary,
-            trackColor = RogSurfaceHighlight
+                .height(6.dp)
+                .clip(CircleShape),
+            color = colors.primary,
+            trackColor = colors.outline
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Progress percentage & bytes
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1067,18 +1132,15 @@ private fun DownloadingUpdateContent(
             val pctText = if (progress >= 0f) "${(progress * 100).toInt()}%" else "Connecting..."
             Text(
                 text = pctText,
-                fontSize = 12.5.sp,
-                fontFamily = CircularFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = RogGoldChampagne
+                style = KoiTypeTokens.LabelLg.tabularNums(),
+                color = colors.subtleGold
             )
 
             if (totalBytes > 0) {
                 Text(
                     text = "${formatFileSize(downloadedBytes)} / ${formatFileSize(totalBytes)}",
-                    fontSize = 12.sp,
-                    fontFamily = CircularFontFamily,
-                    color = RogTextSecondary
+                    style = KoiTypeTokens.LabelMd.tabularNums(),
+                    color = colors.onSurfaceVariant
                 )
             }
         }
@@ -1093,38 +1155,26 @@ private fun DownloadingUpdateContent(
                 onClick = onLater,
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = RogTextSecondary),
-                border = BorderStroke(1.dp, RogDivider)
+                    .height(46.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurfaceVariant),
+                border = BorderStroke(1.dp, colors.outline)
             ) {
-                Text(
-                    text = "Later",
-                    fontSize = 13.5.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    color = RogTextSecondary
-                )
+                Text(text = "Later", style = KoiTypeTokens.LabelLg)
             }
 
             Button(
                 onClick = onCancel,
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp),
-                shape = RoundedCornerShape(12.dp),
+                    .height(46.dp),
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RogSurfaceHighlight,
-                    contentColor = RogTextPrimary
+                    containerColor = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurface
                 )
             ) {
-                Text(
-                    text = "Cancel",
-                    fontSize = 13.5.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    color = RogTextPrimary
-                )
+                Text(text = "Cancel", style = KoiTypeTokens.LabelLg)
             }
         }
     }
@@ -1137,6 +1187,7 @@ private fun ReadyToInstallContent(
     onInstall: () -> Unit,
     onLater: () -> Unit
 ) {
+    val colors = KoiTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1147,14 +1198,14 @@ private fun ReadyToInstallContent(
             modifier = Modifier
                 .size(62.dp)
                 .clip(CircleShape)
-                .background(RogGoldPrimary.copy(alpha = 0.18f))
-                .border(BorderStroke(1.dp, RogGoldPrimary.copy(alpha = 0.4f)), CircleShape),
+                .background(colors.success.copy(alpha = 0.16f))
+                .border(1.dp, colors.success, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.CheckCircle,
+                imageVector = Icons.Rounded.CheckCircle,
                 contentDescription = "Ready to Install",
-                tint = RogGoldPrimary,
+                tint = colors.success,
                 modifier = Modifier.size(32.dp)
             )
         }
@@ -1163,10 +1214,8 @@ private fun ReadyToInstallContent(
 
         Text(
             text = "Update Downloaded",
-            fontSize = 20.sp,
-            fontFamily = CircularFontFamily,
-            fontWeight = FontWeight.Bold,
-            color = RogTextPrimary,
+            style = KoiTypeTokens.HeadlineMd,
+            color = colors.onSurface,
             textAlign = TextAlign.Center
         )
 
@@ -1174,25 +1223,23 @@ private fun ReadyToInstallContent(
 
         Text(
             text = "${release.name ?: release.tagName} is ready to install (${formatFileSize(apkFile.length())}).",
-            fontSize = 13.sp,
-            fontFamily = CircularFontFamily,
-            color = RogTextSecondary,
+            style = KoiTypeTokens.BodyMd,
+            color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        Card(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = RogSurfaceMedium)
+            shape = RoundedCornerShape(18.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outline)
         ) {
             Text(
-                text = "Tap 'Install' to launch the Android package installer. If prompted, please allow 'Install unknown apps' for Koi.",
-                fontSize = 12.sp,
-                fontFamily = CircularFontFamily,
-                color = RogTextSecondary,
-                lineHeight = 16.sp,
+                text = "Tap 'Install' to launch the Android package installer. If prompted, allow 'Install unknown apps' for Koi.",
+                style = KoiTypeTokens.BodyMd,
+                color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(12.dp)
             )
         }
@@ -1208,17 +1255,11 @@ private fun ReadyToInstallContent(
                 modifier = Modifier
                     .weight(1f)
                     .height(46.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = RogTextSecondary),
-                border = BorderStroke(1.dp, RogDivider)
+                shape = CircleShape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurfaceVariant),
+                border = BorderStroke(1.dp, colors.outline)
             ) {
-                Text(
-                    text = "Later",
-                    fontSize = 14.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    color = RogTextSecondary
-                )
+                Text(text = "Later", style = KoiTypeTokens.LabelLg)
             }
 
             Button(
@@ -1226,32 +1267,24 @@ private fun ReadyToInstallContent(
                 modifier = Modifier
                     .weight(1f)
                     .height(46.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RogGoldPrimary,
-                    contentColor = Color.Black
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary
                 )
             ) {
-                Text(
-                    text = "Install",
-                    fontSize = 14.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.Black
-                )
+                Text(text = "Install", style = KoiTypeTokens.LabelLg)
             }
         }
     }
 }
 
-/**
- * Backward compatibility helper for raw changelog rendering if needed.
- */
 @Composable
 fun UpdateChangelogView(
     body: String?,
     modifier: Modifier = Modifier
 ) {
+    val colors = KoiTheme.colors
     val cleanBody = body?.replace("\r\n", "\n")?.trim()
     val lines = remember(cleanBody) {
         cleanBody?.lines()?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
@@ -1264,10 +1297,8 @@ fun UpdateChangelogView(
         for (line in lines) {
             Text(
                 text = line,
-                fontSize = 12.5.sp,
-                fontFamily = CircularFontFamily,
-                color = RogTextSecondary,
-                lineHeight = 17.sp
+                style = KoiTypeTokens.BodyMd,
+                color = colors.onSurfaceVariant
             )
         }
     }

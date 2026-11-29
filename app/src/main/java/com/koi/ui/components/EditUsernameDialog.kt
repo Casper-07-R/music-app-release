@@ -1,24 +1,22 @@
 package com.koi.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.koi.ui.theme.*
+import com.koi.ui.theme.KoiTheme
+import com.koi.ui.theme.KoiTypeTokens
 
 @Composable
 fun EditUsernameDialog(
@@ -26,14 +24,15 @@ fun EditUsernameDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
+    val colors = KoiTheme.colors
     var usernameInput by remember(currentUsername) { mutableStateOf(currentUsername) }
     val isValid = usernameInput.trim().isNotBlank()
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = RogSurfaceDark,
-            tonalElevation = 8.dp,
+            shape = RoundedCornerShape(28.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outline),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp)
@@ -41,104 +40,57 @@ fun EditUsernameDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                val previewInitial = usernameInput.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U"
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(RogSurfaceHighlight),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = previewInitial,
-                        fontSize = 24.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextGold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
                 Text(
-                    text = "Edit Profile Name",
-                    fontSize = 19.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = RogTextPrimary
+                    text = "名前変更",
+                    style = KoiTypeTokens.JpAccent,
+                    color = colors.subtleGold
                 )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
+                Text(
+                    text = "Edit display name",
+                    style = KoiTypeTokens.HeadlineMd,
+                    color = colors.onSurface
+                )
                 OutlinedTextField(
                     value = usernameInput,
-                    onValueChange = {
-                        if (it.length <= 25) {
-                            usernameInput = it
-                        }
-                    },
+                    onValueChange = { usernameInput = it },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    label = { Text("Display name", style = KoiTypeTokens.LabelMd) },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = RogTextPrimary,
-                        unfocusedTextColor = RogTextPrimary,
-                        focusedContainerColor = RogSurfaceHighlight,
-                        unfocusedContainerColor = RogSurfaceHighlight,
-                        cursorColor = RogGoldPrimary,
-                        focusedBorderColor = RogGoldPrimary,
-                        unfocusedBorderColor = Color.Transparent
-                    ),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (isValid) {
-                                onSave(usernameInput.trim())
-                            }
-                        }
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outline,
+                        focusedTextColor = colors.onSurface,
+                        unfocusedTextColor = colors.onSurface,
+                        focusedLabelColor = colors.primary,
+                        unfocusedLabelColor = colors.onSurfaceVariant,
+                        cursorColor = colors.primary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = "Cancel",
-                            color = RogTextSecondary,
-                            fontFamily = CircularFontFamily
-                        )
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("Cancel", style = KoiTypeTokens.LabelLg, color = colors.onSurfaceVariant)
                     }
-
                     Spacer(modifier = Modifier.width(8.dp))
-
                     Button(
-                        onClick = {
-                            if (isValid) {
-                                onSave(usernameInput.trim())
-                            }
-                        },
+                        onClick = { if (isValid) onSave(usernameInput.trim()) },
                         enabled = isValid,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = RogGoldPrimary,
-                            contentColor = Color.White
+                            containerColor = colors.primary,
+                            contentColor = colors.onPrimary
                         ),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = CircleShape,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text(
-                            text = "Save",
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Save", style = KoiTypeTokens.LabelLg)
                     }
                 }
             }

@@ -44,6 +44,9 @@ class NetworkCoverageMonitor(
     private val _coverageLevel = MutableStateFlow(NetworkCoverageLevel.GOOD)
     val coverageLevel: StateFlow<NetworkCoverageLevel> = _coverageLevel.asStateFlow()
 
+    private val _isOnline = MutableStateFlow(true)
+    val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
+
     private val _downstreamBandwidthKbps = MutableStateFlow(0)
     val downstreamBandwidthKbps: StateFlow<Int> = _downstreamBandwidthKbps.asStateFlow()
 
@@ -84,9 +87,11 @@ class NetworkCoverageMonitor(
             val caps = if (activeNetwork != null) connectivityManager?.getNetworkCapabilities(activeNetwork) else null
 
             if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                _isOnline.value = false
                 _coverageLevel.value = NetworkCoverageLevel.LOW
                 return
             }
+            _isOnline.value = true
 
             val linkKbps = caps.linkDownstreamBandwidthKbps
             _downstreamBandwidthKbps.value = linkKbps

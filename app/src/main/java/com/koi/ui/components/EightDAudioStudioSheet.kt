@@ -1,40 +1,59 @@
 package com.koi.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
-import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.koi.backend.audio.*
+import com.koi.backend.audio.AudioDspConfig
+import com.koi.backend.audio.AudioProfile
+import com.koi.backend.audio.SpatialMode
 import com.koi.ui.R
-import com.koi.ui.theme.*
-import kotlin.math.*
+import com.koi.ui.theme.KoiTheme
+import com.koi.ui.theme.KoiTypeTokens
+import com.koi.ui.theme.tabularNums
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
+/**
+ * Stitch Screen 13: Spatial 8D/16D Audio Studio Sheet
+ * - Spatial Mode pills: Stereo (Off) | 8D Spatial | 16D Dual
+ * - Concentric Aquatic Teal pond ripples with orbiting Koi visualizer
+ * - Rotation speed, Pan depth, Reverb ambience sliders
+ * - Acoustic Profile quick selector & Equalizer switch button
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EightDAudioStudioSheet(
@@ -49,742 +68,327 @@ fun EightDAudioStudioSheet(
     onResetToFlat: () -> Unit,
     onOpenEqualizer: () -> Unit = {},
     onSetSleepTimer: (Int) -> Unit,
+    onOpenSleepTimer: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
+    val colors = KoiTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val density = LocalDensity.current
 
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = RogObsidian,
+        containerColor = colors.surfaceContainer,
+        scrimColor = colors.surface.copy(alpha = 0.72f),
         dragHandle = {
-            BottomSheetDefaults.DragHandle(color = RogSurfaceHighlight)
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 4.dp)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.outline)
+            )
         },
-        modifier = modifier.fillMaxHeight(0.92f)
+        modifier = modifier
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(bottom = 60.dp)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Header
-            item {
-                Row(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "立体音響 · 波紋",
+                        style = KoiTypeTokens.JpAccent,
+                        color = colors.subtleGold
+                    )
+                    Text(
+                        text = "Spatial Studio",
+                        style = KoiTypeTokens.HeadlineLg,
+                        color = colors.onSurface
+                    )
+                }
+
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceContainerHigh)
+                        .border(1.dp, colors.outline, CircleShape)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_close),
+                        contentDescription = "Close Spatial Studio",
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            // Spatial Mode Selector Pills
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.outline, CircleShape)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    SpatialMode.OFF to "Stereo",
+                    SpatialMode.MODE_8D to "8D Spatial",
+                    SpatialMode.MODE_16D to "16D Dual"
+                ).forEach { (mode, label) ->
+                    val isSelected = dspConfig.spatialMode == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 42.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) colors.success else Color.Transparent)
+                            .clickable { onSelectSpatialMode(mode) }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = KoiTypeTokens.LabelMd,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) colors.onSuccess else colors.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Concentric Aquatic Teal Ripples & Orbiting Koi Visualizer
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(210.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column {
-                        Text(
-                            text = "Audio & DSP Studio",
-                            fontSize = 18.sp,
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = RogTextPrimary
-                        )
-                        Text(
-                            text = "360° Binaural Spatializer & Studio DSP",
-                            fontSize = 12.sp,
-                            fontFamily = CircularFontFamily,
-                            color = RogTextSecondary
-                        )
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val tealColor = if (dspConfig.spatialMode != SpatialMode.OFF) colors.success else colors.outline
+                        listOf(34.dp, 60.dp, 86.dp).forEachIndexed { idx, rDp ->
+                            drawCircle(
+                                color = tealColor.copy(alpha = (0.55f - idx * 0.14f).coerceAtLeast(0.15f)),
+                                radius = rDp.toPx(),
+                                center = Offset(cx, cy),
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+                        }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = {
-                                if (dspConfig.spatialMode != SpatialMode.OFF) {
-                                    onResetProfile(dspConfig.activeProfile)
-                                    Toast.makeText(context, "${dspConfig.activeProfile.label} reset to default", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    onResetToFlat()
-                                    Toast.makeText(context, "Reset to Flat", Toast.LENGTH_SHORT).show()
+                    if (dspConfig.spatialMode != SpatialMode.OFF) {
+                        val orbitRadius = with(density) { 68.dp.toPx() }
+                        val rad = Math.toRadians(rotationAngleDegrees.toDouble())
+                        Box(
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        x = (orbitRadius * cos(rad)).roundToInt(),
+                                        y = (orbitRadius * sin(rad)).roundToInt()
+                                    )
                                 }
+                                .size(28.dp)
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                rotate(degrees = rotationAngleDegrees + 90f) {
+                                    val drawH = size.width * (24f / 28f)
+                                    drawRealisticTopDownKoi(
+                                        hiPrimaryColor = colors.success,
+                                        hiDeepColor = Color(0xFF1B5E59),
+                                        width = size.width,
+                                        height = drawH,
+                                        top = (size.height - drawH) * 0.5f,
+                                        pearlColor = colors.moonlightPearl,
+                                        outlineColor = Color(0xFF141824),
+                                        isDarkSurface = colors.isDark,
+                                        swimTimeSec = rotationAngleDegrees * 0.08f,
+                                        motionWeight = 1f
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = when (dspConfig.spatialMode) {
+                                SpatialMode.OFF -> "Direct Stereo"
+                                SpatialMode.MODE_8D -> "8D Orbit"
+                                SpatialMode.MODE_16D -> "16D Dual"
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Reset",
-                                tint = RogTextSecondary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "Reset",
-                                fontSize = 11.5.sp,
-                                fontFamily = CircularFontFamily,
-                                color = RogTextSecondary
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        Button(
-                            onClick = { onConfigChange(dspConfig.copy(abBypass = !dspConfig.abBypass)) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (dspConfig.abBypass) Color(0xFFC62828) else RogSurfaceHighlight,
-                                contentColor = RogTextPrimary
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) {
-                            Text(
-                                text = if (dspConfig.abBypass) "Bypass On" else "A/B Test",
-                                fontSize = 11.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        IconButton(
-                            onClick = onClose,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_close),
-                                contentDescription = "Close",
-                                tint = RogTextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Master Engine & Visualizers (No border)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = CardDefaults.cardColors(containerColor = RogSurfaceDark)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Master Engine",
-                                    fontSize = 14.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = RogTextPrimary
-                                )
-                                Text(
-                                    text = if (dspConfig.masterEnabled) "Studio Processing Active" else "Bypassed",
-                                    fontSize = 12.sp,
-                                    fontFamily = CircularFontFamily,
-                                    color = if (dspConfig.masterEnabled) RogTextGold else RogTextSecondary
-                                )
-                            }
-
-                            Switch(
-                                checked = dspConfig.masterEnabled,
-                                onCheckedChange = { onConfigChange(dspConfig.copy(masterEnabled = it)) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = RogObsidian,
-                                    checkedTrackColor = RogTextGold,
-                                    uncheckedThumbColor = RogTextMuted,
-                                    uncheckedTrackColor = RogSurfaceHighlight
-                                )
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Visualizers Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(110.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                val orbitLabel = when (dspConfig.spatialMode) {
-                                    SpatialMode.MODE_16D -> "16D Dual Ring"
-                                    SpatialMode.MODE_8D -> "8D 360° Orbit"
-                                    SpatialMode.OFF -> "Orbit"
-                                }
-                                Text(
-                                    text = orbitLabel,
-                                    fontSize = 10.sp,
-                                    fontFamily = CircularFontFamily,
-                                    color = RogTextSecondary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                SoundOrbitRadar(
-                                    angleDegrees = rotationAngleDegrees,
-                                    isActive = dspConfig.masterEnabled && dspConfig.is8dEnabled && !dspConfig.abBypass,
-                                    is16D = dspConfig.spatialMode == SpatialMode.MODE_16D,
-                                    modifier = Modifier.size(80.dp)
-                                )
-                            }
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1.3f)
-                            ) {
-                                Text(
-                                    text = "Spectrum",
-                                    fontSize = 10.sp,
-                                    fontFamily = CircularFontFamily,
-                                    color = RogTextSecondary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                SpectrumVisualizer(
-                                    bands = spectrumBands,
-                                    isActive = dspConfig.masterEnabled && !dspConfig.abBypass,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(80.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Spatial Mode & Profiles (No border)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = CardDefaults.cardColors(containerColor = RogSurfaceDark)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                            style = KoiTypeTokens.TitleLg,
+                            color = colors.onSurface
+                        )
                         Text(
-                            text = "Spatial mode",
-                            fontSize = 13.sp,
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            color = RogTextPrimary
+                            text = if (dspConfig.spatialMode == SpatialMode.OFF) "Tap 8D or 16D above"
+                            else "${String.format("%.1f", dspConfig.rotationSpeedSeconds)}s orbit",
+                            style = KoiTypeTokens.LabelMd.tabularNums(),
+                            color = colors.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SpatialMode.values().forEach { mode ->
-                                val isSelected = dspConfig.spatialMode == mode
-                                val label = when (mode) {
-                                    SpatialMode.OFF -> "Off"
-                                    SpatialMode.MODE_8D -> "8D Audio"
-                                    SpatialMode.MODE_16D -> "16D Audio"
-                                }
-                                Button(
-                                    onClick = {
-                                        onSelectSpatialMode(mode)
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isSelected) RogSurfaceHighlight else RogSurfaceSubtle
-                                    ),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontSize = 12.sp,
-                                        fontFamily = CircularFontFamily,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) RogTextGold else RogTextSecondary
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Audio profiles",
-                                fontSize = 13.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                color = RogTextPrimary
-                            )
-
-                            TextButton(
-                                onClick = {
-                                    onResetProfile(dspConfig.activeProfile)
-                                    Toast.makeText(context, "${dspConfig.activeProfile.label} reset to default", Toast.LENGTH_SHORT).show()
-                                },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Reset ${dspConfig.activeProfile.label}",
-                                    tint = RogTextGold,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "Reset Profile",
-                                    fontSize = 11.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    color = RogTextGold
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AudioProfile.values().forEach { profile ->
-                                val isSelected = dspConfig.activeProfile == profile
-                                Button(
-                                    onClick = {
-                                        onProfileSelect(profile)
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isSelected) RogSurfaceHighlight else RogSurfaceSubtle
-                                    ),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = profile.label,
-                                        fontSize = 11.5.sp,
-                                        fontFamily = CircularFontFamily,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) RogTextGold else RogTextSecondary
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Spatializer Section (No border)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = CardDefaults.cardColors(containerColor = RogSurfaceDark)
+            // Spatial Rotation & Ambience Controls
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = colors.surfaceContainerHigh,
+                border = BorderStroke(1.dp, colors.outline)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val spatializerTitle = when (dspConfig.spatialMode) {
-                                SpatialMode.MODE_16D -> "16D Spatializer"
-                                SpatialMode.MODE_8D -> "8D Spatializer"
-                                SpatialMode.OFF -> "Spatializer"
-                            }
-                            Text(
-                                text = spatializerTitle,
-                                fontSize = 14.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = RogTextPrimary
-                            )
-                            Switch(
-                                checked = dspConfig.is8dEnabled,
-                                onCheckedChange = { isChecked ->
-                                    val updatedMode = if (!isChecked) {
-                                        dspConfig.spatialMode
-                                    } else {
-                                        if (dspConfig.spatialMode == SpatialMode.OFF) SpatialMode.MODE_8D else dspConfig.spatialMode
-                                    }
-                                    onConfigChange(dspConfig.copy(is8dEnabled = isChecked, spatialMode = updatedMode))
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = RogObsidian,
-                                    checkedTrackColor = RogTextGold,
-                                    uncheckedThumbColor = RogTextMuted,
-                                    uncheckedTrackColor = RogSurfaceHighlight
-                                )
-                            )
-                        }
-
-                        AnimatedVisibility(visible = dspConfig.is8dEnabled) {
-                            Column(modifier = Modifier.padding(top = 10.dp)) {
-                                DspSliderRow(
-                                    label = "Speed",
-                                    valueText = "${String.format("%.1f", dspConfig.rotationSpeedSeconds)}s",
-                                    value = dspConfig.rotationSpeedSeconds,
-                                    range = 2f..30f,
-                                    onValueChange = { onConfigChange(dspConfig.copy(rotationSpeedSeconds = it)) }
-                                )
-
-                                DspSliderRow(
-                                    label = "Pan Depth",
-                                    valueText = "${(dspConfig.panDepth * 100).toInt()}%",
-                                    value = dspConfig.panDepth,
-                                    range = 0.2f..1.0f,
-                                    onValueChange = { onConfigChange(dspConfig.copy(panDepth = it)) }
-                                )
-
-                                DspSliderRow(
-                                    label = "Room Size",
-                                    valueText = "${(dspConfig.roomSize * 100).toInt()}%",
-                                    value = dspConfig.roomSize,
-                                    range = 0.0f..1.0f,
-                                    onValueChange = { onConfigChange(dspConfig.copy(roomSize = it)) }
-                                )
-
-                                DspSliderRow(
-                                    label = "Reverb",
-                                    valueText = "${(dspConfig.reverbLevel * 100).toInt()}%",
-                                    value = dspConfig.reverbLevel,
-                                    range = 0.0f..1.0f,
-                                    onValueChange = { onConfigChange(dspConfig.copy(reverbLevel = it)) }
-                                )
-                            }
-                        }
-                    }
+                    SpatialSliderRow(
+                        label = "Rotation cycle",
+                        valueText = "${String.format("%.1f", dspConfig.rotationSpeedSeconds)}s",
+                        value = dspConfig.rotationSpeedSeconds,
+                        valueRange = 4f..20f,
+                        onValueChange = { onConfigChange(dspConfig.copy(rotationSpeedSeconds = it)) }
+                    )
+                    SpatialSliderRow(
+                        label = "Pan intensity",
+                        valueText = "${(dspConfig.panDepth * 100).toInt()}%",
+                        value = dspConfig.panDepth,
+                        valueRange = 0f..1f,
+                        onValueChange = { onConfigChange(dspConfig.copy(panDepth = it)) }
+                    )
+                    SpatialSliderRow(
+                        label = "Pond reverb",
+                        valueText = "${(dspConfig.reverbLevel * 100).toInt()}%",
+                        value = dspConfig.reverbLevel,
+                        valueRange = 0f..0.75f,
+                        onValueChange = { onConfigChange(dspConfig.copy(reverbLevel = it)) }
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Clarity, Hearing & Stage (No border)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = CardDefaults.cardColors(containerColor = RogSurfaceDark)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Acoustic Clarity & Stage",
-                                fontSize = 14.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = RogTextPrimary
+            // Acoustic Profiles
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AudioProfile.values().forEach { profile ->
+                    val isSelected = dspConfig.activeProfile == profile
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) colors.primary else colors.surfaceContainerHigh)
+                            .border(
+                                1.dp,
+                                if (isSelected) colors.primary else colors.outline,
+                                CircleShape
                             )
-                            TextButton(
-                                onClick = onOpenEqualizer,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text(
-                                    text = if (dspConfig.eqEnabled) "EQ: ${dspConfig.eqPreset}" else "Open 10-Band EQ",
-                                    fontSize = 11.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = RogTextGold
-                                )
-                            }
-                        }
-
-                        Column(modifier = Modifier.padding(top = 6.dp)) {
-                            DspSliderRow(
-                                label = "Bass Gain",
-                                valueText = "+${String.format("%.1f", dspConfig.bassBoostGainDb)} dB",
-                                value = dspConfig.bassBoostGainDb,
-                                range = 0f..10f,
-                                onValueChange = { onConfigChange(dspConfig.copy(bassBoostGainDb = it, bassBoostEnabled = it > 0.1f)) }
-                            )
-
-                            DspSliderRow(
-                                label = "Vocal Clarity",
-                                valueText = "${if (dspConfig.vocalPresenceDb > 0.05f) "+" else ""}${String.format("%.1f", dspConfig.vocalPresenceDb)} dB",
-                                value = dspConfig.vocalPresenceDb,
-                                range = -4f..6f,
-                                onValueChange = { onConfigChange(dspConfig.copy(vocalPresenceDb = it)) }
-                            )
-
-                            DspSliderRow(
-                                label = "Treble Air",
-                                valueText = "+${String.format("%.1f", dspConfig.trebleClarityDb)} dB",
-                                value = dspConfig.trebleClarityDb,
-                                range = 0f..8f,
-                                onValueChange = { onConfigChange(dspConfig.copy(trebleClarityDb = it)) }
-                            )
-
-                            DspSliderRow(
-                                label = "Micro-Detail",
-                                valueText = "${(dspConfig.microDetailLevel * 100).toInt()}%",
-                                value = dspConfig.microDetailLevel,
-                                range = 0f..1f,
-                                onValueChange = { onConfigChange(dspConfig.copy(microDetailLevel = it)) }
-                            )
-
-                            DspSliderRow(
-                                label = "Stage Width",
-                                valueText = "${String.format("%.2f", dspConfig.stereoWidth)}x",
-                                value = dspConfig.stereoWidth,
-                                range = 0.7f..1.6f,
-                                onValueChange = { onConfigChange(dspConfig.copy(stereoWidth = it)) }
-                            )
-
-                            DspSliderRow(
-                                label = "Crossfeed",
-                                valueText = "${(dspConfig.crossfeedAmount * 100).toInt()}%",
-                                value = dspConfig.crossfeedAmount,
-                                range = 0f..1f,
-                                onValueChange = { onConfigChange(dspConfig.copy(crossfeedAmount = it, crossfeed = it > 0.02f)) }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Speed & Pitch (No border)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = CardDefaults.cardColors(containerColor = RogSurfaceDark)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                            .clickable { onProfileSelect(profile) }
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = "Speed & Pitch",
-                            fontSize = 14.sp,
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = RogTextPrimary
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        DspSliderRow(
-                            label = "Speed",
-                            valueText = "${String.format("%.2f", dspConfig.playbackSpeed)}x",
-                            value = dspConfig.playbackSpeed,
-                            range = 0.5f..2.0f,
-                            onValueChange = { onConfigChange(dspConfig.copy(playbackSpeed = it)) }
-                        )
-
-                        DspSliderRow(
-                            label = "Pitch",
-                            valueText = "${if (dspConfig.pitchSemitones > 0) "+" else ""}${String.format("%.1f", dspConfig.pitchSemitones)} st",
-                            value = dspConfig.pitchSemitones,
-                            range = -12f..12f,
-                            onValueChange = { onConfigChange(dspConfig.copy(pitchSemitones = it)) }
+                            text = profile.label,
+                            style = KoiTypeTokens.LabelMd,
+                            color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Sleep Timer (No border)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = CardDefaults.cardColors(containerColor = RogSurfaceDark)
+            // Bottom Quick Row: Open 10-Band EQ + Reset Flat
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = onResetToFlat,
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, colors.outline),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Sleep Timer",
-                                fontSize = 14.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = RogTextPrimary
-                            )
-                            if (sleepTimerRemainingSeconds > 0) {
-                                TextButton(onClick = { onSetSleepTimer(0) }) {
-                                    Text("Cancel", color = Color(0xFFEF5350))
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        val timers = listOf(15, 30, 45, 60)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            timers.forEach { mins ->
-                                Button(
-                                    onClick = { onSetSleepTimer(mins) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = RogSurfaceHighlight),
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(vertical = 4.dp)
-                                ) {
-                                    Text("${mins}m", fontSize = 12.sp, color = RogTextPrimary)
-                                }
-                            }
-                        }
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(12.dp)) {
+                        Text(text = "Reset flat", style = KoiTypeTokens.LabelLg, color = colors.onSurface)
                     }
                 }
+                Button(
+                    onClick = onOpenEqualizer,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(
+                        text = if (dspConfig.eqEnabled) "EQ: ${dspConfig.eqPreset}" else "Open Equalizer",
+                        style = KoiTypeTokens.LabelLg
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 }
 
 @Composable
-private fun SoundOrbitRadar(
-    angleDegrees: Float,
-    isActive: Boolean,
-    is16D: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val radius = (size.width / 2f) * 0.78f
-
-        drawCircle(
-            color = if (isActive) RogTextGold.copy(alpha = 0.25f) else RogSurfaceHighlight,
-            radius = radius,
-            center = center,
-            style = Stroke(width = 1.5.dp.toPx())
-        )
-
-        if (is16D) {
-            val innerRadius = radius * 0.65f
-            drawCircle(
-                color = if (isActive) RogTextGold.copy(alpha = 0.18f) else RogSurfaceHighlight,
-                radius = innerRadius,
-                center = center,
-                style = Stroke(width = 1.dp.toPx())
-            )
-        }
-
-        drawCircle(
-            color = if (isActive) RogTextGold else RogTextMuted,
-            radius = 6.dp.toPx(),
-            center = center
-        )
-
-        if (isActive) {
-            val rad = Math.toRadians(angleDegrees.toDouble() - 90.0)
-            val satX = center.x + radius * cos(rad).toFloat()
-            val satY = center.y + radius * sin(rad).toFloat()
-
-            drawCircle(
-                color = RogTextGold,
-                radius = 4.dp.toPx(),
-                center = Offset(satX, satY)
-            )
-
-            if (is16D) {
-                val innerRadius = radius * 0.65f
-                val rad2 = Math.toRadians(-angleDegrees.toDouble() * 1.5 - 90.0)
-                val satX2 = center.x + innerRadius * cos(rad2).toFloat()
-                val satY2 = center.y + innerRadius * sin(rad2).toFloat()
-
-                drawCircle(
-                    color = RogTextGold.copy(alpha = 0.85f),
-                    radius = 3.dp.toPx(),
-                    center = Offset(satX2, satY2)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SpectrumVisualizer(
-    bands: FloatArray,
-    isActive: Boolean,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        if (size.width <= 0f || size.height <= 0f) return@Canvas
-        val count = 10
-        val totalWidth = size.width
-        val barWidth = (totalWidth / count) * 0.65f
-        val gap = (totalWidth - (barWidth * count)) / (count - 1).coerceAtLeast(1)
-
-        for (i in 0 until count) {
-            val fraction = if (isActive && i < bands.size) bands[i].coerceIn(0.05f, 1.0f) else 0.05f
-            val barHeight = (size.height * fraction).coerceAtLeast(2.dp.toPx())
-            val left = i * (barWidth + gap)
-            val top = (size.height - barHeight).coerceAtLeast(0f)
-
-            drawRoundRect(
-                color = if (isActive) RogTextGold else RogSurfaceHighlight,
-                topLeft = Offset(left, top),
-                size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
-            )
-        }
-    }
-}
-
-@Composable
-private fun DspSliderRow(
+private fun SpatialSliderRow(
     label: String,
     valueText: String,
     value: Float,
-    range: ClosedFloatingPointRange<Float>,
+    valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontFamily = CircularFontFamily,
-            color = RogTextSecondary,
-            modifier = Modifier.width(100.dp)
-        )
-
+    val colors = KoiTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = label, style = KoiTypeTokens.TitleMd, color = colors.onSurface)
+            Text(text = valueText, style = KoiTypeTokens.LabelLg.tabularNums(), color = colors.success)
+        }
         Slider(
             value = value,
             onValueChange = onValueChange,
-            valueRange = range,
-            modifier = Modifier.weight(1f),
+            valueRange = valueRange,
             colors = SliderDefaults.colors(
-                thumbColor = RogTextGold,
-                activeTrackColor = RogTextGold,
-                inactiveTrackColor = RogSurfaceHighlight
+                thumbColor = colors.success,
+                activeTrackColor = colors.success,
+                inactiveTrackColor = colors.outline
             )
-        )
-
-        Text(
-            text = valueText,
-            fontSize = 11.sp,
-            fontFamily = CircularFontFamily,
-            fontWeight = FontWeight.Medium,
-            color = RogTextGold,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(50.dp)
         )
     }
 }

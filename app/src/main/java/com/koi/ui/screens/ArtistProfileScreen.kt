@@ -1,6 +1,6 @@
 package com.koi.ui.screens
 
-import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,23 +9,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.koi.backend.innertube.ArtistAlbumItem
 import com.koi.backend.innertube.ArtistItem
@@ -33,605 +32,371 @@ import com.koi.backend.innertube.ArtistProfile
 import com.koi.backend.innertube.PlaylistItem
 import com.koi.backend.innertube.SongItem
 import com.koi.ui.R
+import com.koi.ui.components.KoiPatternArtwork
+import com.koi.ui.components.KoiScalePlaceholder
+import com.koi.ui.components.KoiSwimmingLoader
+import com.koi.ui.components.TrackListItem
 import com.koi.ui.model.Track
-import com.koi.ui.theme.*
+import com.koi.ui.theme.KoiSpacing
+import com.koi.ui.theme.KoiTheme
+import com.koi.ui.theme.KoiTypeTokens
+import com.koi.ui.theme.tabularNums
 
+/**
+ * Stitch Screen 10: Artist Profile
+ * Full-bleed artist hero, "音楽家" Japanese accent, Playfair name,
+ * 56dp primary Play FAB + Follow pill + Shuffle circle, Popular tracks,
+ * Albums, Singles, Featured On, Fans Also Like, and About bio card.
+ */
 @Composable
 fun ArtistProfileScreen(
-    profile: ArtistProfile?,
+    artistProfile: ArtistProfile?,
     isLoading: Boolean,
     isFollowed: Boolean,
-    currentTrackId: String,
+    currentTrackId: String?,
     isPlaying: Boolean,
     onBackClick: () -> Unit,
+    onToggleFollowClick: () -> Unit,
     onPlayAllClick: (List<SongItem>) -> Unit,
-    onShuffleClick: (List<SongItem>) -> Unit = {},
+    onShuffleClick: (List<SongItem>) -> Unit,
     onSongClick: (SongItem, List<SongItem>) -> Unit,
+    onLikeSongClick: (Track) -> Unit,
+    onMoreSongClick: (Track) -> Unit,
     onAlbumClick: (ArtistAlbumItem) -> Unit,
     onSingleClick: (ArtistAlbumItem) -> Unit,
     onPlaylistClick: (PlaylistItem) -> Unit,
     onSimilarArtistClick: (ArtistItem) -> Unit,
-    onToggleFollowClick: () -> Unit,
-    onLikeSongClick: (Track) -> Unit = {},
-    onMoreSongClick: (Track) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    if (isLoading && profile == null) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(RogObsidian)
-                .statusBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(
-                    color = RogTextGold,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(40.dp)
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Loading artist profile...",
-                    fontSize = 14.sp,
-                    fontFamily = CircularFontFamily,
-                    color = RogTextSecondary
-                )
-            }
-        }
-        return
-    }
-
-    if (profile == null) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(RogObsidian)
-                .statusBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(24.dp)
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_profile),
-                    contentDescription = null,
-                    tint = RogTextMuted,
-                    modifier = Modifier.size(48.dp)
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Artist profile unavailable",
-                    fontSize = 16.sp,
-                    fontFamily = CircularFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = RogTextPrimary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Unable to load artist information at this time.",
-                    fontSize = 13.sp,
-                    fontFamily = CircularFontFamily,
-                    color = RogTextSecondary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(RogSurfaceHighlight)
-                        .clickable { onBackClick() }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = "Go Back",
-                        fontSize = 13.5.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = RogTextPrimary
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    val listState = rememberLazyListState()
-    var isBioExpanded by remember { mutableStateOf(false) }
+    val colors = KoiTheme.colors
+    var isBioExpanded by remember(artistProfile?.id) { mutableStateOf(false) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(RogObsidian)
+            .background(colors.surface)
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 140.dp)
-        ) {
-            // Hero Header Section
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                ) {
-                    // Artist Banner / Hero Image
-                    val heroImage = profile.headerThumbnailUrl ?: profile.avatarThumbnailUrl
-                    if (!heroImage.isNullOrEmpty()) {
-                        AsyncImage(
-                            model = heroImage,
-                            contentDescription = profile.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
+        if (isLoading && artistProfile == null) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                KoiSwimmingLoader()
+            }
+        } else if (artistProfile != null) {
+            val profile = artistProfile
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 176.dp)
+            ) {
+                // 1. Full-Bleed Hero Banner
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(312.dp)
+                    ) {
+                        val bannerUrl = profile.headerThumbnailUrl ?: profile.avatarThumbnailUrl
+                        if (!bannerUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = bannerUrl,
+                                contentDescription = profile.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            KoiPatternArtwork(
+                                variantIndex = profile.id.hashCode(),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(RogSurfaceDark),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_profile),
-                                contentDescription = null,
-                                tint = RogTextMuted,
-                                modifier = Modifier.size(80.dp)
-                            )
-                        }
-                    }
-
-                    // Scrim gradient overlay (fade into obsidian background)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        RogObsidian.copy(alpha = 0.35f),
-                                        RogObsidian.copy(alpha = 0.5f),
-                                        RogObsidian.copy(alpha = 0.95f),
-                                        RogObsidian
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            colors.surface.copy(alpha = 0.25f),
+                                            colors.surface.copy(alpha = 0.45f),
+                                            colors.surface
+                                        )
                                     )
                                 )
-                            )
-                    )
-
-                    // Hero Content (Name, Audience, Action Buttons)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.Bottom
-                    ) {
-                        // Verified / Stats subtitle
-                        val audienceText = profile.subscriberCount
-                            ?: profile.monthlyAudience
-                            ?: "Verified Artist"
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_check),
-                                contentDescription = "Verified",
-                                tint = RogTextGold,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Verified Artist • $audienceText",
-                                fontSize = 12.5.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                color = RogTextSecondary
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Artist Name
-                        Text(
-                            text = profile.name,
-                            fontSize = 32.sp,
-                            fontFamily = CircularFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = RogTextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
                         )
 
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Action Buttons: Follow, Play All, Shuffle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomStart)
+                                .padding(horizontal = KoiSpacing.PageMargin, vertical = 14.dp)
                         ) {
-                            // Follow Button
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isFollowed) RogTextGold else RogSurfaceHighlight,
-                                        shape = RoundedCornerShape(20.dp)
-                                    )
-                                    .background(if (isFollowed) RogTextGold.copy(alpha = 0.15f) else Color.Transparent)
-                                    .clickable { onToggleFollowClick() }
-                                    .padding(horizontal = 18.dp, vertical = 8.dp)
-                            ) {
+                            Text(
+                                text = "音楽家",
+                                style = KoiTypeTokens.JpAccent,
+                                color = colors.subtleGold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = profile.name,
+                                style = KoiTypeTokens.DisplayLgMobile,
+                                color = colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!profile.subscriberCount.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (isFollowed) "Following" else "Follow",
-                                    fontSize = 13.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isFollowed) RogTextGold else RogTextPrimary
+                                    text = "${profile.subscriberCount} listeners",
+                                    style = KoiTypeTokens.BodyMd.tabularNums(),
+                                    color = colors.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+                }
 
-                            Spacer(modifier = Modifier.width(12.dp))
+                // 2. Follow / Shuffle / 56dp Play Action Row
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = KoiSpacing.PageMargin, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isFollowed) colors.primary.copy(alpha = 0.14f)
+                                    else colors.surfaceContainer
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isFollowed) colors.primary else colors.outline,
+                                    CircleShape
+                                )
+                                .clickable { onToggleFollowClick() }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isFollowed) "Following" else "Follow",
+                                style = KoiTypeTokens.LabelLg,
+                                color = if (isFollowed) colors.primary else colors.onSurface
+                            )
+                        }
 
-                            // Shuffle Icon Button
-                            if (profile.topSongs.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { onShuffleClick(profile.topSongs) },
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(RogSurfaceMedium)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_shuffle),
-                                        contentDescription = "Shuffle",
-                                        tint = RogTextPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                        if (profile.topSongs.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            IconButton(
+                                onClick = { onShuffleClick(profile.topSongs) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceContainer)
+                                    .border(1.dp, colors.outline, CircleShape)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_shuffle),
+                                    contentDescription = "Shuffle",
+                                    tint = colors.onSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
 
                             Spacer(modifier = Modifier.weight(1f))
 
-                            // Big Round Play Button
-                            if (profile.topSongs.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(CircleShape)
-                                        .background(RogTextGold)
-                                        .clickable { onPlayAllClick(profile.topSongs) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_play),
-                                        contentDescription = "Play Top Songs",
-                                        tint = RogObsidian,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Popular / Top Songs Section
-            if (profile.topSongs.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Popular",
-                        fontSize = 20.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp)
-                    )
-                }
-
-                itemsIndexed(profile.topSongs.take(10)) { index, song ->
-                    val isCurrent = song.videoId == currentTrackId
-                    val track = Track(
-                        id = song.videoId,
-                        title = song.title,
-                        artist = song.artists,
-                        album = song.album ?: "",
-                        durationSeconds = song.durationSeconds,
-                        thumbnailUrl = song.thumbnailUrl
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSongClick(song, profile.topSongs) }
-                            .padding(horizontal = 20.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Rank Index or Soundwave
-                        Box(
-                            modifier = Modifier.width(28.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (isCurrent && isPlaying) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.primary)
+                                    .clickable { onPlayAllClick(profile.topSongs) },
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_soundwave),
-                                    contentDescription = "Playing",
-                                    tint = RogTextGold,
-                                    modifier = Modifier.size(16.dp)
+                                    painter = painterResource(id = R.drawable.ic_play),
+                                    contentDescription = "Play popular songs",
+                                    tint = colors.onPrimary,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                            } else {
-                                Text(
-                                    text = "${index + 1}",
-                                    fontSize = 14.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isCurrent) RogTextGold else RogTextSecondary
-                                )
-                            }
-                        }
-
-                        // Artwork Thumbnail
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(RogSurfaceMedium)
-                        ) {
-                            if (!song.thumbnailUrl.isNullOrEmpty()) {
-                                AsyncImage(
-                                    model = song.thumbnailUrl,
-                                    contentDescription = song.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // Title & Subtitle
-                        Column(
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = song.title,
-                                fontSize = 14.5.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isCurrent) RogTextGold else RogTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = song.artists,
-                                fontSize = 12.sp,
-                                fontFamily = CircularFontFamily,
-                                color = RogTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // Duration or Options
-                        if (!song.duration.isNullOrEmpty()) {
-                            Text(
-                                text = song.duration,
-                                fontSize = 12.sp,
-                                fontFamily = CircularFontFamily,
-                                color = RogTextMuted,
-                                modifier = Modifier.padding(horizontal = 8.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { onLikeSongClick(track) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_heart),
-                                contentDescription = "Like",
-                                tint = RogTextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { onMoreSongClick(track) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_more),
-                                contentDescription = "More",
-                                tint = RogTextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Albums Discography Section
-            if (profile.albums.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Albums",
-                        fontSize = 20.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp)
-                    )
-
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(profile.albums) { album ->
-                            Column(
-                                modifier = Modifier
-                                    .width(136.dp)
-                                    .clickable { onAlbumClick(album) }
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(136.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(RogSurfaceMedium)
-                                ) {
-                                    if (!album.thumbnailUrl.isNullOrEmpty()) {
-                                        AsyncImage(
-                                            model = album.thumbnailUrl,
-                                            contentDescription = album.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = album.title,
-                                    fontSize = 13.5.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = RogTextPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (!album.year.isNullOrEmpty()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = album.year,
-                                        fontSize = 12.sp,
-                                        fontFamily = CircularFontFamily,
-                                        color = RogTextSecondary,
-                                        maxLines = 1
-                                    )
-                                }
                             }
                         }
                     }
                 }
-            }
 
-            // Singles & EPs Section
-            if (profile.singles.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Singles & EPs",
-                        fontSize = 20.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp)
-                    )
+                // 3. Popular Songs
+                if (profile.topSongs.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Popular",
+                            style = KoiTypeTokens.HeadlineMd,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(
+                                start = KoiSpacing.PageMargin,
+                                end = KoiSpacing.PageMargin,
+                                top = 16.dp,
+                                bottom = 6.dp
+                            )
+                        )
+                    }
+                    itemsIndexed(profile.topSongs.take(10)) { index, song ->
+                        val track = Track.fromSongItem(song)
+                        TrackListItem(
+                            track = track,
+                            isPlaying = song.videoId == currentTrackId,
+                            trackNumber = index + 1,
+                            showCover = true,
+                            showDivider = index < profile.topSongs.take(10).lastIndex,
+                            onClick = { onSongClick(song, profile.topSongs) },
+                            onToggleLike = { onLikeSongClick(track) },
+                            onMoreClick = { onMoreSongClick(track) }
+                        )
+                    }
+                }
 
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(profile.singles) { single ->
-                            Column(
-                                modifier = Modifier
-                                    .width(136.dp)
-                                    .clickable { onSingleClick(single) }
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(136.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(RogSurfaceMedium)
-                                ) {
-                                    if (!single.thumbnailUrl.isNullOrEmpty()) {
-                                        AsyncImage(
-                                            model = single.thumbnailUrl,
-                                            contentDescription = single.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = single.title,
-                                    fontSize = 13.5.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = RogTextPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                // 4. Albums
+                if (profile.albums.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Albums",
+                            style = KoiTypeTokens.HeadlineMd,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(
+                                start = KoiSpacing.PageMargin,
+                                end = KoiSpacing.PageMargin,
+                                top = 26.dp,
+                                bottom = 12.dp
+                            )
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = KoiSpacing.PageMargin),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(profile.albums) { album ->
+                                ArtistReleaseCard(
+                                    title = album.title,
+                                    subtitle = album.year ?: "Album",
+                                    thumbnailUrl = album.thumbnailUrl,
+                                    onClick = { onAlbumClick(album) }
                                 )
-                                if (!single.year.isNullOrEmpty()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = single.year,
-                                        fontSize = 12.sp,
-                                        fontFamily = CircularFontFamily,
-                                        color = RogTextSecondary,
-                                        maxLines = 1
-                                    )
-                                }
                             }
                         }
                     }
                 }
-            }
 
-            // Featured In / Playlists Section
-            if (profile.featuredIn.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Featured On",
-                        fontSize = 20.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp)
-                    )
-
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(profile.featuredIn) { pl ->
-                            Column(
-                                modifier = Modifier
-                                    .width(136.dp)
-                                    .clickable { onPlaylistClick(pl) }
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(136.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(RogSurfaceMedium)
-                                ) {
-                                    if (!pl.thumbnailUrl.isNullOrEmpty()) {
-                                        AsyncImage(
-                                            model = pl.thumbnailUrl,
-                                            contentDescription = pl.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = pl.title,
-                                    fontSize = 13.5.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = RogTextPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                // 5. Singles & EPs
+                if (profile.singles.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Singles & EPs",
+                            style = KoiTypeTokens.HeadlineMd,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(
+                                start = KoiSpacing.PageMargin,
+                                end = KoiSpacing.PageMargin,
+                                top = 26.dp,
+                                bottom = 12.dp
+                            )
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = KoiSpacing.PageMargin),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(profile.singles) { single ->
+                                ArtistReleaseCard(
+                                    title = single.title,
+                                    subtitle = single.year ?: "Single",
+                                    thumbnailUrl = single.thumbnailUrl,
+                                    onClick = { onSingleClick(single) }
                                 )
-                                if (!pl.author.isNullOrEmpty()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
+                            }
+                        }
+                    }
+                }
+
+                // 6. Featured On
+                if (profile.featuredIn.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Featured On",
+                            style = KoiTypeTokens.HeadlineMd,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(
+                                start = KoiSpacing.PageMargin,
+                                end = KoiSpacing.PageMargin,
+                                top = 26.dp,
+                                bottom = 12.dp
+                            )
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = KoiSpacing.PageMargin),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(profile.featuredIn) { pl ->
+                                ArtistReleaseCard(
+                                    title = pl.title,
+                                    subtitle = pl.author ?: "Playlist",
+                                    thumbnailUrl = pl.thumbnailUrl,
+                                    onClick = { onPlaylistClick(pl) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 7. Related Artists
+                if (profile.similarArtists.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Fans Also Like",
+                            style = KoiTypeTokens.HeadlineMd,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(
+                                start = KoiSpacing.PageMargin,
+                                end = KoiSpacing.PageMargin,
+                                top = 26.dp,
+                                bottom = 12.dp
+                            )
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = KoiSpacing.PageMargin),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            items(profile.similarArtists) { similar ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(104.dp)
+                                        .clickable { onSimilarArtistClick(similar) },
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(100.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceContainerHigh)
+                                            .border(1.dp, colors.outline, CircleShape)
+                                    ) {
+                                        if (!similar.thumbnailUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = similar.thumbnailUrl,
+                                                contentDescription = similar.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            KoiScalePlaceholder(modifier = Modifier.fillMaxSize())
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = pl.author,
-                                        fontSize = 12.sp,
-                                        fontFamily = CircularFontFamily,
-                                        color = RogTextSecondary,
-                                        maxLines = 1,
+                                        text = similar.name,
+                                        style = KoiTypeTokens.LabelLg,
+                                        color = colors.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -639,135 +404,56 @@ fun ArtistProfileScreen(
                         }
                     }
                 }
-            }
 
-            // Fans Also Like / Similar Artists Section
-            if (profile.similarArtists.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Fans Also Like",
-                        fontSize = 20.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 14.dp)
-                    )
-
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        items(profile.similarArtists) { similar ->
+                // 8. About Bio Card
+                val bioText = profile.bio ?: profile.description
+                if (!bioText.isNullOrBlank()) {
+                    item {
+                        Text(
+                            text = "About",
+                            style = KoiTypeTokens.HeadlineMd,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(
+                                start = KoiSpacing.PageMargin,
+                                end = KoiSpacing.PageMargin,
+                                top = 26.dp,
+                                bottom = 12.dp
+                            )
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = colors.surfaceContainer,
+                            border = BorderStroke(1.dp, colors.outline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = KoiSpacing.PageMargin)
+                                .clickable { isBioExpanded = !isBioExpanded }
+                        ) {
                             Column(
-                                modifier = Modifier
-                                    .width(104.dp)
-                                    .clickable { onSimilarArtistClick(similar) },
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // Circular Artist Avatar
-                                Box(
-                                    modifier = Modifier
-                                        .size(104.dp)
-                                        .clip(CircleShape)
-                                        .background(RogSurfaceMedium)
-                                ) {
-                                    if (!similar.thumbnailUrl.isNullOrEmpty()) {
-                                        AsyncImage(
-                                            model = similar.thumbnailUrl,
-                                            contentDescription = similar.name,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_profile),
-                                            contentDescription = null,
-                                            tint = RogTextMuted,
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .align(Alignment.Center)
-                                        )
-                                    }
+                                if (!profile.subscriberCount.isNullOrBlank()) {
+                                    Text(
+                                        text = "${profile.subscriberCount} Subscribers",
+                                        style = KoiTypeTokens.TitleLg.tabularNums(),
+                                        color = colors.primary
+                                    )
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = similar.name,
-                                    fontSize = 13.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = RogTextPrimary,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
+                                    text = bioText,
+                                    style = KoiTypeTokens.BodyMd,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = if (isBioExpanded) Int.MAX_VALUE else 4,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Artist",
-                                    fontSize = 11.5.sp,
-                                    fontFamily = CircularFontFamily,
-                                    color = RogTextSecondary,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // About / Bio Section
-            val bioText = profile.bio ?: profile.description
-            if (!bioText.isNullOrBlank()) {
-                item {
-                    Text(
-                        text = "About",
-                        fontSize = 20.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp)
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(RogSurfaceMedium)
-                            .clickable { isBioExpanded = !isBioExpanded }
-                            .padding(18.dp)
-                    ) {
-                        Column {
-                            if (!profile.subscriberCount.isNullOrEmpty()) {
-                                Text(
-                                    text = "${profile.subscriberCount} Subscribers",
-                                    fontSize = 18.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    color = RogTextGold
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                            }
-
-                            Text(
-                                text = bioText,
-                                fontSize = 13.5.sp,
-                                fontFamily = CircularFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                color = RogTextPrimary.copy(alpha = 0.9f),
-                                lineHeight = 20.sp,
-                                maxLines = if (isBioExpanded) Int.MAX_VALUE else 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            if (bioText.length > 200) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = if (isBioExpanded) "Show less" else "Read more",
-                                    fontSize = 12.5.sp,
-                                    fontFamily = CircularFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = RogTextGold
-                                )
+                                if (bioText.length > 200) {
+                                    Text(
+                                        text = if (isBioExpanded) "Show less" else "Read more",
+                                        style = KoiTypeTokens.LabelLg,
+                                        color = colors.primary
+                                    )
+                                }
                             }
                         }
                     }
@@ -775,28 +461,74 @@ fun ArtistProfileScreen(
             }
         }
 
-        // Pinned Top Floating Action Bar with Back Button
-        Row(
+        // Pinned Back Button
+        IconButton(
+            onClick = onBackClick,
             modifier = Modifier
-                .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = KoiSpacing.PageMargin, vertical = 10.dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceContainer.copy(alpha = 0.88f))
+                .border(1.dp, colors.outline, CircleShape)
         ) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(RogObsidian.copy(alpha = 0.65f))
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_arrow_back),
-                    contentDescription = "Back",
-                    tint = RogTextPrimary,
-                    modifier = Modifier.size(20.dp)
+            Icon(
+                painter = painterResource(id = R.drawable.ic_arrow_back),
+                contentDescription = "Back",
+                tint = colors.onSurface,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistReleaseCard(
+    title: String,
+    subtitle: String,
+    thumbnailUrl: String?,
+    onClick: () -> Unit
+) {
+    val colors = KoiTheme.colors
+    Column(
+        modifier = Modifier
+            .width(142.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable { onClick() }
+    ) {
+        Box(
+            modifier = Modifier
+                .size(142.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surfaceContainerHigh)
+                .border(1.dp, colors.outline, RoundedCornerShape(24.dp))
+        ) {
+            if (!thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                KoiScalePlaceholder(modifier = Modifier.fillMaxSize())
             }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = title,
+            style = KoiTypeTokens.TitleMd,
+            color = colors.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = KoiTypeTokens.LabelMd,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

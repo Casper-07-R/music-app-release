@@ -575,4 +575,274 @@ class InnerTubeParsingTest {
         assertEquals("Epica", result.tracks.first().artists)
         assertEquals(404, result.tracks.first().durationSeconds)
     }
+
+    @Test
+    fun testParseNextResultExtractsAutomixWatchPlaylistWrapperCounterpartRelatedAndContinuation() {
+        val rawJson = """
+            {
+              "contents": {
+                "singleColumnMusicWatchNextResultsRenderer": {
+                  "tabbedRenderer": {
+                    "watchNextTabbedResultsRenderer": {
+                      "tabs": [
+                        {
+                          "tabRenderer": {
+                            "title": "Up next",
+                            "content": {
+                              "musicQueueRenderer": {
+                                "content": {
+                                  "playlistPanelRenderer": {
+                                    "contents": [
+                                      {
+                                        "playlistPanelVideoWrapperRenderer": {
+                                          "primaryRenderer": {
+                                            "playlistPanelVideoRenderer": {
+                                              "videoId": "vidMv01",
+                                              "title": { "runs": [{ "text": "Starboy (Official Video)" }] },
+                                              "shortBylineText": { "runs": [{ "text": "The Weeknd" }] },
+                                              "lengthText": { "runs": [{ "text": "4:33" }] }
+                                            }
+                                          },
+                                          "counterpart": [
+                                            {
+                                              "counterpartRenderer": {
+                                                "playlistPanelVideoRenderer": {
+                                                  "videoId": "vidAtv01",
+                                                  "title": { "runs": [{ "text": "Starboy (feat. Daft Punk)" }] },
+                                                  "shortBylineText": { "runs": [{ "text": "The Weeknd" }] },
+                                                  "lengthText": { "runs": [{ "text": "3:50" }] },
+                                                  "navigationEndpoint": {
+                                                    "watchEndpoint": {
+                                                      "videoId": "vidAtv01",
+                                                      "watchEndpointMusicSupportedConfigs": {
+                                                        "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_ATV" }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      {
+                                        "automixPreviewVideoRenderer": {
+                                          "content": {
+                                            "automixPlaylistVideoRenderer": {
+                                              "navigationEndpoint": {
+                                                "watchPlaylistEndpoint": {
+                                                  "playlistId": "RDAMVMvidAtv01",
+                                                  "params": "wAEB8gECeAHq"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ],
+                                    "continuations": [
+                                      {
+                                        "nextRadioContinuationData": {
+                                          "continuation": "CONT_TOKEN_123"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "tabRenderer": {
+                            "title": "Lyrics",
+                            "endpoint": { "browseEndpoint": { "browseId": "MPLYt_abc" } }
+                          }
+                        },
+                        {
+                          "tabRenderer": {
+                            "title": "Related",
+                            "endpoint": { "browseEndpoint": { "browseId": "MPTRt_xyz" } }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = JsonParser.parseString(rawJson).asJsonObject
+        val next = client.parseNextResult(root)
+
+        assertEquals(1, next.items.size)
+        assertEquals("vidAtv01", next.items.first().videoId)
+        assertEquals("Starboy (feat. Daft Punk)", next.items.first().title)
+        assertEquals("RDAMVMvidAtv01", next.automixPlaylistId)
+        assertEquals("wAEB8gECeAHq", next.automixParams)
+        assertEquals("MPLYt_abc", next.lyricsBrowseId)
+        assertEquals("MPTRt_xyz", next.relatedBrowseId)
+        assertEquals("CONT_TOKEN_123", next.continuation)
+    }
+
+    @Test
+    fun testParseRelatedResultExtractsYouMightAlsoLikeAndSkipsOtherPerformances() {
+        val rawJson = """
+            {
+              "contents": {
+                "sectionListRenderer": {
+                  "contents": [
+                    {
+                      "musicCarouselShelfRenderer": {
+                        "header": {
+                          "musicCarouselShelfBasicHeaderRenderer": {
+                            "title": { "runs": [{ "text": "You might also like" }] }
+                          }
+                        },
+                        "contents": [
+                          {
+                            "musicResponsiveListItemRenderer": {
+                              "playlistItemData": { "videoId": "sim01" },
+                              "flexColumns": [
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": { "runs": [{ "text": "Save Your Tears" }] }
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": { "runs": [{ "text": "The Weeknd" }] }
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": {
+                                      "runs": [{
+                                        "text": "After Hours",
+                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_afterHours" } }
+                                      }]
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "musicCarouselShelfRenderer": {
+                        "header": {
+                          "musicCarouselShelfBasicHeaderRenderer": {
+                            "title": { "runs": [{ "text": "Other performances" }] }
+                          }
+                        },
+                        "contents": [
+                          {
+                            "musicResponsiveListItemRenderer": {
+                              "playlistItemData": { "videoId": "perfSpam01" },
+                              "flexColumns": [
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": { "runs": [{ "text": "Blinding Lights (Slowed + Reverb)" }] }
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemFlexColumnRenderer": {
+                                    "text": { "runs": [{ "text": "Fan Channel" }] }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = JsonParser.parseString(rawJson).asJsonObject
+        val related = client.parseRelatedResult(root)
+
+        assertEquals(1, related.songs.size)
+        assertEquals("sim01", related.songs.first().videoId)
+        assertEquals("Save Your Tears", related.songs.first().title)
+        assertEquals("The Weeknd", related.songs.first().artists)
+        assertEquals("After Hours", related.songs.first().album)
+    }
+
+    @Test
+    fun testParseComprehensiveSearchPrioritizesOfficialSongOverCardChildSlowedAndEditNoise() {
+        val rawJson = """
+            {
+              "contents": {
+                "tabbedSearchResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [
+                            {
+                              "musicCardShelfRenderer": {
+                                "title": { "runs": [{ "text": "Starboy ft. Daft Punk (Official Video)" }] },
+                                "subtitle": { "runs": [{ "text": "Video • The Weeknd • 2.8B views • 4:34" }] },
+                                "contents": [
+                                  {
+                                    "musicResponsiveListItemRenderer": {
+                                      "playlistItemData": { "videoId": "editNoise" },
+                                      "flexColumns": [
+                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Starboy X Random (Edit)" }] } } },
+                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "DJ Edit" }] } } }
+                                      ]
+                                    }
+                                  },
+                                  {
+                                    "musicResponsiveListItemRenderer": {
+                                      "playlistItemData": { "videoId": "slowedNoise" },
+                                      "flexColumns": [
+                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "the weeknd - starboy (slowed + reverb)" }] } } },
+                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Slowed Channel" }] } } }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "itemSectionRenderer": {
+                                "contents": [
+                                  {
+                                    "musicResponsiveListItemRenderer": {
+                                      "playlistItemData": { "videoId": "officialAtv" },
+                                      "flexColumns": [
+                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Starboy (feat. Daft Punk)" }] } } },
+                                        { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Song • The Weeknd" }] } } }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = JsonParser.parseString(rawJson).asJsonObject
+        val result = client.parseComprehensiveSearchResult("starboy", root)
+
+        assertNotNull(result.topResult)
+        assertEquals("SONG", result.topResult!!.type)
+        assertEquals("officialAtv", result.topResult!!.id)
+        assertEquals("officialAtv", result.songs.first().videoId)
+    }
 }

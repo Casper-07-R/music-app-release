@@ -94,15 +94,22 @@ class PlayerEngine(
     private val playbackPrefs = context.getSharedPreferences("koi_playback_state", Context.MODE_PRIVATE)
     private val streamingPrefs = context.getSharedPreferences("koi_streaming_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
+    private val queueManager = PlaybackQueueManager()
 
-    private fun savePlaybackState(song: SongItem?, positionMs: Long, queue: List<SongItem>, queueIndex: Int) {
+    private fun savePlaybackState(
+        song: SongItem?,
+        positionMs: Long,
+        snapshot: QueueStateSnapshot = queueManager.state
+    ) {
         try {
             playbackPrefs.edit().apply {
                 if (song != null) {
                     putString("last_song_json", gson.toJson(song))
                     putLong("last_position_ms", positionMs)
-                    putInt("last_queue_index", queueIndex)
-                    putString("last_queue_json", gson.toJson(queue))
+                    putInt("last_queue_index", snapshot.currentIndex)
+                    putString("last_queue_json", gson.toJson(snapshot.queue))
+                    putBoolean("last_is_shuffle", snapshot.isShuffle)
+                    putString("last_unshuffled_queue_json", gson.toJson(snapshot.unshuffledQueue))
                 }
                 apply()
             }
@@ -117,22 +124,36 @@ class PlayerEngine(
             val song = gson.fromJson(songJson, SongItem::class.java) ?: return false
             val posMs = playbackPrefs.getLong("last_position_ms", 0L)
             val queueIndex = playbackPrefs.getInt("last_queue_index", 0)
+            val isShuffle = playbackPrefs.getBoolean("last_is_shuffle", false)
             val queueJson = playbackPrefs.getString("last_queue_json", null)
+            val listType = object : TypeToken<List<SongItem>>() {}.type
             val queueList: List<SongItem> = if (queueJson != null) {
                 try {
-                    val type = object : TypeToken<List<SongItem>>() {}.type
-                    gson.fromJson(queueJson, type) ?: listOf(song)
+                    gson.fromJson(queueJson, listType) ?: listOf(song)
                 } catch (e: Exception) {
                     listOf(song)
                 }
             } else {
                 listOf(song)
             }
+            val unshuffledJson = playbackPrefs.getString("last_unshuffled_queue_json", null)
+            val unshuffledList: List<SongItem> = if (unshuffledJson != null) {
+                try {
+                    gson.fromJson(unshuffledJson, listType) ?: queueList
+                } catch (e: Exception) {
+                    queueList
+                }
+            } else {
+                queueList
+            }
 
-            _currentTrack.value = song
+            val restored = queueManager.restore(queueList, queueIndex, isShuffle, unshuffledList)
+            _currentTrack.value = restored.currentSong ?: song
             _currentPositionMs.value = posMs
-            _queue.value = queueList
-            _queueIndex.value = queueIndex
+            _queue.value = restored.queue
+            _queueEntryIds.value = restored.queueEntryIds
+            _queueIndex.value = restored.currentIndex
+            _isShuffle.value = restored.isShuffle
             val cachedLyrics = database.getCachedLyrics(song.videoId)
             if (cachedLyrics != null) {
                 val cleaned = lyricsProvider.cleanLyricLines(cachedLyrics.lines)
@@ -305,11 +326,30 @@ class PlayerEngine(
     private val _queue = MutableStateFlow<List<SongItem>>(emptyList())
     val queue: StateFlow<List<SongItem>> = _queue.asStateFlow()
 
+    private val _queueEntryIds = MutableStateFlow<List<String>>(emptyList())
+    val queueEntryIds: StateFlow<List<String>> = _queueEntryIds.asStateFlow()
+
     private val _queueIndex = MutableStateFlow(0)
     val queueIndex: StateFlow<Int> = _queueIndex.asStateFlow()
 
     private val _isShuffle = MutableStateFlow(false)
     val isShuffle: StateFlow<Boolean> = _isShuffle.asStateFlow()
+
+    private fun syncQueueState(persist: Boolean = true, prefetch: Boolean = false) {
+        val snap = queueManager.state
+        _queue.value = snap.queue
+        _queueEntryIds.value = snap.queueEntryIds
+        _queueIndex.value = snap.currentIndex
+        _isShuffle.value = snap.isShuffle
+        if (persist) {
+            _currentTrack.value?.let {
+                savePlaybackState(it, _currentPositionMs.value, snap)
+            }
+        }
+        if (prefetch) {
+            schedulePrefetchNextTrack()
+        }
+    }
 
     private val _isRepeat = MutableStateFlow(false)
     val isRepeat: StateFlow<Boolean> = _isRepeat.asStateFlow()
@@ -322,6 +362,9 @@ class PlayerEngine(
 
     private val _activeQualityTier = MutableStateFlow(AudioQualityTier.HIGH)
     val activeQualityTier: StateFlow<AudioQualityTier> = _activeQualityTier.asStateFlow()
+
+    private val _playbackError = MutableStateFlow<String?>(null)
+    val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
 
     private fun loadPreferredStreamingQuality(): StreamQuality {
         return try {
@@ -358,8 +401,21 @@ class PlayerEngine(
     private var lyricsJob: Job? = null
     private var prefetchJob: Job? = null
     private var recommendationsJob: Job? = null
+    private var extendQueueJob: Job? = null
     private var bufferingWatchdogJob: Job? = null
     private var lastSkipTimestamp = 0L
+
+    @Volatile
+    private var isAutoRadioQueue: Boolean = false
+    @Volatile
+    private var activeRadioSeed: SongItem? = null
+    @Volatile
+    private var activeRadioPlaylistId: String? = null
+    @Volatile
+    private var activeRadioContinuation: String? = null
+
+    private val _isBuildingVibeQueue = MutableStateFlow(false)
+    val isBuildingVibeQueue: StateFlow<Boolean> = _isBuildingVibeQueue.asStateFlow()
 
     private val rebufferingTimestamps = java.util.ArrayDeque<Long>()
 
@@ -484,7 +540,7 @@ class PlayerEngine(
                     }
                     stopProgressPolling()
                     _currentTrack.value?.let {
-                        savePlaybackState(it, _currentPositionMs.value, _queue.value, _queueIndex.value)
+                        savePlaybackState(it, _currentPositionMs.value, queueManager.state)
                     }
                 }
             }
@@ -498,6 +554,7 @@ class PlayerEngine(
                     }
                     Player.STATE_READY -> {
                         _isBuffering.value = false
+                        _playbackError.value = null
                         stopBufferingWatchdog()
                         val readyDur = exoPlayer.duration.coerceAtLeast(0L)
                         _durationMs.value = readyDur
@@ -511,7 +568,8 @@ class PlayerEngine(
                                 duration = cur.duration?.ifBlank { null } ?: String.format("%d:%02d", mins, secs)
                             )
                             _currentTrack.value = updated
-                            _queue.value = _queue.value.map { if (it.videoId == updated.videoId) updated else it }
+                            queueManager.updateSongMetadata(updated)
+                            syncQueueState(persist = false, prefetch = false)
                         }
                         if (exoPlayer.isPlaying || exoPlayer.playWhenReady) {
                             acquireLocks()
@@ -702,6 +760,127 @@ class PlayerEngine(
     }
 
     fun playTrack(song: SongItem, newQueue: List<SongItem> = emptyList(), startPositionMs: Long = 0L) {
+        val isSingleTrackStart = newQueue.size <= 1
+        isAutoRadioQueue = isSingleTrackStart
+        if (isSingleTrackStart) {
+            activeRadioSeed = song
+            activeRadioPlaylistId = null
+            activeRadioContinuation = null
+        } else {
+            activeRadioSeed = null
+            activeRadioPlaylistId = null
+            activeRadioContinuation = null
+        }
+        val snap = queueManager.playTrack(song, newQueue)
+        val targetSong = snap.currentSong ?: song
+        syncQueueState(persist = false, prefetch = false)
+        startPlaybackOfCurrentEntry(targetSong, startPositionMs)
+    }
+
+    /**
+     * Plays a track (e.g., tapped from Search) and automatically builds a cohesive
+     * radio/vibe queue of similar tracks around it, just like Spotify and YouTube Music.
+     */
+    fun playWithVibeQueue(
+        song: SongItem,
+        initialSuggestions: List<SongItem> = emptyList(),
+        startPositionMs: Long = 0L
+    ) {
+        val cleanInitial = initialSuggestions
+            .filter { it.videoId != song.videoId }
+            .distinctBy { it.videoId }
+
+        isAutoRadioQueue = true
+        activeRadioSeed = song
+        activeRadioPlaylistId = null
+        activeRadioContinuation = null
+
+        val initialQueue = if (cleanInitial.isNotEmpty()) {
+            listOf(song) + cleanInitial
+        } else {
+            listOf(song)
+        }
+        val snap = queueManager.playTrack(song, initialQueue)
+        val targetSong = snap.currentSong ?: song
+        syncQueueState(persist = false, prefetch = false)
+        startPlaybackOfCurrentEntry(targetSong, startPositionMs)
+    }
+
+    /**
+     * Rebuilds the upcoming queue around the currently playing track using
+     * similar-vibe songs without interrupting current audio playback.
+     */
+    fun buildVibeQueueForCurrentTrack(
+        preFetched: List<SongItem> = emptyList(),
+        onComplete: ((Int) -> Unit)? = null
+    ) {
+        val seed = queueManager.state.currentSong ?: _currentTrack.value ?: return
+        isAutoRadioQueue = true
+        activeRadioSeed = seed
+        activeRadioPlaylistId = null
+        activeRadioContinuation = null
+
+        val cleanPrefetched = preFetched
+            .filter { it.videoId != seed.videoId }
+            .distinctBy { it.videoId }
+
+        if (cleanPrefetched.size >= 12) {
+            val count = queueManager.replaceUpcomingWithRecommendations(seed.videoId, cleanPrefetched)
+            syncQueueState(persist = true, prefetch = true)
+            onComplete?.invoke(count)
+            return
+        }
+
+        recommendationsJob?.cancel()
+        _isBuildingVibeQueue.value = true
+        recommendationsJob = scope.launch(Dispatchers.IO) {
+            try {
+                val vibe = innerTube.getVibeRecommendations(seed, limit = 40)
+                val merged = (cleanPrefetched + vibe.tracks)
+                    .filter { it.videoId != seed.videoId }
+                    .distinctBy { it.videoId }
+                activeRadioPlaylistId = vibe.radioPlaylistId
+                activeRadioContinuation = vibe.continuation
+                withContext(Dispatchers.Main) {
+                    val count = queueManager.replaceUpcomingWithRecommendations(seed.videoId, merged)
+                    if (count > 0) {
+                        syncQueueState(persist = true, prefetch = true)
+                    }
+                    _isBuildingVibeQueue.value = false
+                    onComplete?.invoke(count)
+                }
+            } catch (e: CancellationException) {
+                withContext(Dispatchers.Main) { _isBuildingVibeQueue.value = false }
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to build vibe queue for ${seed.videoId}", e)
+                withContext(Dispatchers.Main) {
+                    _isBuildingVibeQueue.value = false
+                    onComplete?.invoke(0)
+                }
+            }
+        }
+    }
+
+    fun playShuffled(songs: List<SongItem>, startPositionMs: Long = 0L) {
+        if (songs.isEmpty()) return
+        isAutoRadioQueue = songs.size <= 1
+        activeRadioSeed = if (isAutoRadioQueue) songs.firstOrNull() else null
+        activeRadioPlaylistId = null
+        activeRadioContinuation = null
+        val snap = queueManager.playShuffled(songs)
+        val targetSong = snap.currentSong ?: songs.first()
+        syncQueueState(persist = false, prefetch = false)
+        startPlaybackOfCurrentEntry(targetSong, startPositionMs)
+    }
+
+    fun retryCurrentTrack(startPositionMs: Long = 0L) {
+        val targetSong = queueManager.state.currentSong ?: _currentTrack.value ?: return
+        syncQueueState(persist = false, prefetch = false)
+        startPlaybackOfCurrentEntry(targetSong, startPositionMs)
+    }
+
+    private fun startPlaybackOfCurrentEntry(song: SongItem, startPositionMs: Long = 0L) {
         resolveJob?.cancel()
         lyricsJob?.cancel()
         recommendationsJob?.cancel()
@@ -710,7 +889,7 @@ class PlayerEngine(
         try {
             exoPlayer.pause()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to pause exoPlayer in playTrack", e)
+            Log.w(TAG, "Failed to pause exoPlayer in startPlaybackOfCurrentEntry", e)
         }
 
         val highResThumb = InnerTubeClient.getHighResThumbnailUrl(song.thumbnailUrl)
@@ -727,25 +906,6 @@ class PlayerEngine(
         }
 
         acquireLocks()
-
-        // Update queue
-        if (newQueue.isNotEmpty()) {
-            _queue.value = newQueue
-            val idx = newQueue.indexOfFirst { it.videoId == song.videoId }
-            _queueIndex.value = if (idx != -1) idx else 0
-        } else if (_queue.value.isEmpty()) {
-            _queue.value = listOf(song)
-            _queueIndex.value = 0
-        } else {
-            val idx = _queue.value.indexOfFirst { it.videoId == song.videoId }
-            if (idx != -1) {
-                _queueIndex.value = idx
-            } else {
-                val updated = _queue.value.toMutableList().apply { add(song) }
-                _queue.value = updated
-                _queueIndex.value = updated.size - 1
-            }
-        }
 
         // Immediately check local cache synchronously on track start for instant 0ms lyric update
         val cached = database.getCachedLyrics(song.videoId)
@@ -766,8 +926,9 @@ class PlayerEngine(
         _currentTrack.value = song
         _currentPositionMs.value = startPositionMs
         _isBuffering.value = true
+        _playbackError.value = null
 
-        savePlaybackState(song, startPositionMs, _queue.value, _queueIndex.value)
+        savePlaybackState(song, startPositionMs, queueManager.state)
 
         // Hold wake/wifi locks immediately so background execution & network aren't throttled
         acquireLocks()
@@ -775,9 +936,14 @@ class PlayerEngine(
         // Ensure background playback foreground service is running
         ensurePlaybackServiceStarted()
 
-        // Immediately fetch lyrics in parallel (do not wait for stream resolution)
+        // Immediately fetch lyrics and vibe recommendations in parallel (do not wait for stream resolution)
         lyricsJob = scope.launch(Dispatchers.IO) {
             fetchLyrics(song)
+        }
+        if (queueManager.state.entries.size <= 1 || (isAutoRadioQueue && queueManager.state.entries.size < 20)) {
+            recommendationsJob = scope.launch(Dispatchers.IO) {
+                fetchQueueRecommendations(song)
+            }
         }
 
         // Record play in history
@@ -829,7 +995,6 @@ class PlayerEngine(
                     exoPlayer.play()
 
                     if (isActive) {
-                        recommendationsJob = launch(Dispatchers.IO) { fetchQueueRecommendations(song.videoId) }
                         schedulePrefetchNextTrack()
                     }
                     return@launch
@@ -902,6 +1067,7 @@ class PlayerEngine(
                 } else {
                     Log.e(TAG, "Failed to resolve stream for ${song.title} (${song.videoId})")
                     _isBuffering.value = false
+                    _playbackError.value = "Stream interrupted. Tap to retry."
                     if (!exoPlayer.playWhenReady) {
                         releaseLocks()
                     }
@@ -911,6 +1077,7 @@ class PlayerEngine(
             } catch (e: Exception) {
                 Log.e(TAG, "Error resolving/playing stream", e)
                 _isBuffering.value = false
+                _playbackError.value = "Stream interrupted. Tap to retry."
                 if (!exoPlayer.playWhenReady) {
                     releaseLocks()
                 }
@@ -918,9 +1085,6 @@ class PlayerEngine(
 
             if (!isActive) return@launch
 
-            recommendationsJob = launch(Dispatchers.IO) {
-                fetchQueueRecommendations(song.videoId)
-            }
             schedulePrefetchNextTrack()
         }
     }
@@ -964,12 +1128,11 @@ class PlayerEngine(
         if (hydrated != song) {
             database.updateSongMetadata(hydrated)
             withContext(Dispatchers.Main) {
+                queueManager.updateSongMetadata(hydrated)
                 val cur = _currentTrack.value
                 if (cur?.videoId == hydrated.videoId) {
                     _currentTrack.value = hydrated
-                    val updatedQueue = _queue.value.map { if (it.videoId == hydrated.videoId) hydrated else it }
-                    _queue.value = updatedQueue
-                    savePlaybackState(hydrated, _currentPositionMs.value, updatedQueue, _queueIndex.value)
+                    syncQueueState(persist = true, prefetch = false)
                     val highResThumb = InnerTubeClient.getHighResThumbnailUrl(hydrated.thumbnailUrl)
                     val metadata = MediaMetadata.Builder()
                         .setTitle(hydrated.title)
@@ -981,7 +1144,7 @@ class PlayerEngine(
                         exoPlayer.setPlaylistMetadata(metadata)
                     } catch (_: Exception) {}
                 } else {
-                    _queue.value = _queue.value.map { if (it.videoId == hydrated.videoId) hydrated else it }
+                    syncQueueState(persist = false, prefetch = false)
                 }
             }
         }
@@ -1077,27 +1240,97 @@ class PlayerEngine(
         }
     }
 
-    private suspend fun fetchQueueRecommendations(videoId: String) {
+    private suspend fun fetchQueueRecommendations(seed: SongItem) {
         try {
-            // If current queue only has this single track, populate with InnerTube next queue
-            if (_queue.value.size <= 1) {
-                val nextResult = innerTube.getNext(videoId)
-                if (nextResult.items.isNotEmpty()) {
-                    val combined = mutableListOf<SongItem>()
-                    _currentTrack.value?.let { combined.add(it) }
-                    for (item in nextResult.items) {
-                        if (item.videoId != videoId && combined.none { it.videoId == item.videoId }) {
-                            combined.add(item)
+            val currentSize = queueManager.state.entries.size
+            val shouldPopulateSingle = currentSize <= 1
+            val shouldTopUpRadio = isAutoRadioQueue && currentSize in 2..19
+            if (!shouldPopulateSingle && !shouldTopUpRadio) return
+
+            val existingIds = queueManager.state.entries.map { it.song.videoId }.toSet()
+            val vibe = innerTube.getVibeRecommendations(
+                seed = seed,
+                excludeVideoIds = if (shouldTopUpRadio) existingIds else emptySet(),
+                limit = 40
+            )
+            if (vibe.tracks.isNotEmpty()) {
+                activeRadioPlaylistId = vibe.radioPlaylistId
+                activeRadioContinuation = vibe.continuation
+                isAutoRadioQueue = true
+                if (activeRadioSeed == null) {
+                    activeRadioSeed = seed
+                }
+                withContext(Dispatchers.Main) {
+                    val currentQueue = queueManager.state
+                    if (currentQueue.currentSong?.videoId != seed.videoId) return@withContext
+                    if (currentQueue.entries.size <= 1) {
+                        if (queueManager.populateRecommendations(seed.videoId, vibe.tracks)) {
+                            syncQueueState(persist = true, prefetch = true)
+                        }
+                    } else if (isAutoRadioQueue) {
+                        val added = queueManager.addToEnd(vibe.tracks)
+                        if (added > 0) {
+                            syncQueueState(persist = true, prefetch = true)
                         }
                     }
-                    _queue.value = combined
-                    schedulePrefetchNextTrack()
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to fetch recommendations for $videoId", e)
+            Log.w(TAG, "Failed to fetch recommendations for ${seed.videoId}", e)
+        }
+    }
+
+    private fun maybeAutoExtendRadioQueue() {
+        if (!isAutoRadioQueue) return
+        val snap = queueManager.state
+        if (snap.entries.isEmpty()) return
+        val remaining = snap.entries.size - 1 - snap.currentIndex
+        if (remaining > 3 || extendQueueJob?.isActive == true) return
+
+        val seed = activeRadioSeed ?: snap.currentSong ?: return
+        val currentOrLast = snap.currentSong ?: seed
+        val existingIds = snap.entries.map { it.song.videoId }.toSet()
+        val radioPl = activeRadioPlaylistId
+        val continuation = activeRadioContinuation
+
+        extendQueueJob = scope.launch(Dispatchers.IO) {
+            try {
+                val nextBatch = if (!radioPl.isNullOrBlank() && !continuation.isNullOrBlank()) {
+                    val paged = innerTube.getMoreRadioTracks(
+                        seed = seed,
+                        radioPlaylistId = radioPl,
+                        continuation = continuation,
+                        excludeVideoIds = existingIds,
+                        limit = 30
+                    )
+                    if (paged.tracks.isNotEmpty()) paged
+                    else innerTube.getVibeRecommendations(currentOrLast, excludeVideoIds = existingIds, limit = 30)
+                } else {
+                    innerTube.getVibeRecommendations(currentOrLast, excludeVideoIds = existingIds, limit = 30)
+                }
+
+                if (nextBatch.tracks.isNotEmpty()) {
+                    if (!nextBatch.continuation.isNullOrBlank()) {
+                        activeRadioContinuation = nextBatch.continuation
+                    }
+                    if (!nextBatch.radioPlaylistId.isNullOrBlank()) {
+                        activeRadioPlaylistId = nextBatch.radioPlaylistId
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (!isAutoRadioQueue) return@withContext
+                        val added = queueManager.addToEnd(nextBatch.tracks)
+                        if (added > 0) {
+                            syncQueueState(persist = true, prefetch = true)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to auto-extend radio queue", e)
+            }
         }
     }
 
@@ -1108,7 +1341,11 @@ class PlayerEngine(
 
         if (exoPlayer.playbackState == Player.STATE_IDLE || exoPlayer.mediaItemCount == 0) {
             if (track != null) {
-                playTrack(track, _queue.value, startPositionMs = savedPos)
+                if (queueManager.state.entries.isEmpty()) {
+                    playTrack(track, startPositionMs = savedPos)
+                } else {
+                    startPlaybackOfCurrentEntry(track, startPositionMs = savedPos)
+                }
                 return
             }
         }
@@ -1117,7 +1354,11 @@ class PlayerEngine(
             if (track != null) {
                 val dur = _durationMs.value
                 val resumePos = if (dur > 0 && savedPos >= dur - 3000L) 0L else savedPos
-                playTrack(track, _queue.value, startPositionMs = resumePos)
+                if (queueManager.state.entries.isEmpty()) {
+                    playTrack(track, startPositionMs = resumePos)
+                } else {
+                    startPlaybackOfCurrentEntry(track, startPositionMs = resumePos)
+                }
                 return
             }
         }
@@ -1126,7 +1367,7 @@ class PlayerEngine(
             exoPlayer.pause()
             stopBufferingWatchdog()
             releaseLocks()
-            track?.let { savePlaybackState(it, _currentPositionMs.value, _queue.value, _queueIndex.value) }
+            track?.let { savePlaybackState(it, _currentPositionMs.value, queueManager.state) }
         } else {
             acquireLocks()
             // If was stuck in buffering, immediately un-stall the pipeline at current position
@@ -1145,7 +1386,7 @@ class PlayerEngine(
             exoPlayer.pause()
             stopBufferingWatchdog()
             releaseLocks()
-            _currentTrack.value?.let { savePlaybackState(it, _currentPositionMs.value, _queue.value, _queueIndex.value) }
+            _currentTrack.value?.let { savePlaybackState(it, _currentPositionMs.value, queueManager.state) }
         }
     }
 
@@ -1153,7 +1394,7 @@ class PlayerEngine(
         val posMs = (seconds * 1000).toLong()
         exoPlayer.seekTo(posMs)
         _currentPositionMs.value = posMs
-        _currentTrack.value?.let { savePlaybackState(it, posMs, _queue.value, _queueIndex.value) }
+        _currentTrack.value?.let { savePlaybackState(it, posMs, queueManager.state) }
     }
 
     fun skipNext() {
@@ -1161,25 +1402,11 @@ class PlayerEngine(
         if (now - lastSkipTimestamp < 200L) return
         lastSkipTimestamp = now
 
-        val q = _queue.value
-        if (q.isEmpty()) return
-
-        val nextIndex = if (_isShuffle.value) {
-            if (q.size > 1) {
-                var rand = (q.indices).random()
-                while (rand == _queueIndex.value) {
-                    rand = (q.indices).random()
-                }
-                rand
-            } else 0
-        } else {
-            val cur = _queueIndex.value.coerceIn(0, q.size - 1)
-            (cur + 1) % q.size
-        }
-
-        if (nextIndex in q.indices) {
-            playTrack(q[nextIndex], q)
-        }
+        val snap = queueManager.advanceNext() ?: return
+        val nextSong = snap.currentSong ?: return
+        syncQueueState(persist = false, prefetch = false)
+        startPlaybackOfCurrentEntry(nextSong)
+        maybeAutoExtendRadioQueue()
     }
 
     fun skipPrevious() {
@@ -1187,8 +1414,7 @@ class PlayerEngine(
         if (now - lastSkipTimestamp < 200L) return
         lastSkipTimestamp = now
 
-        val q = _queue.value
-        if (q.isEmpty()) return
+        if (queueManager.state.entries.isEmpty()) return
 
         // If played more than 3 seconds, replay current song
         if (exoPlayer.currentPosition > 3000) {
@@ -1197,20 +1423,121 @@ class PlayerEngine(
             return
         }
 
-        val cur = _queueIndex.value.coerceIn(0, q.size - 1)
-        val prevIndex = if (cur > 0) cur - 1 else q.size - 1
-        if (prevIndex in q.indices) {
-            playTrack(q[prevIndex], q)
-        }
+        val snap = queueManager.movePrevious() ?: return
+        val prevSong = snap.currentSong ?: return
+        syncQueueState(persist = false, prefetch = false)
+        startPlaybackOfCurrentEntry(prevSong)
     }
 
     fun toggleShuffle() {
-        _isShuffle.value = !_isShuffle.value
+        queueManager.toggleShuffle()
+        syncQueueState(persist = true, prefetch = true)
+    }
+
+    fun reshuffleQueue() {
+        queueManager.reshuffleUpcoming()
+        syncQueueState(persist = true, prefetch = true)
     }
 
     fun toggleRepeat() {
         _isRepeat.value = !_isRepeat.value
         exoPlayer.repeatMode = if (_isRepeat.value) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    fun playQueueIndex(index: Int) {
+        val snap = queueManager.selectQueueIndex(index) ?: return
+        val targetSong = snap.currentSong ?: return
+        syncQueueState(persist = false, prefetch = false)
+        startPlaybackOfCurrentEntry(targetSong)
+        maybeAutoExtendRadioQueue()
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int): Boolean {
+        val moved = queueManager.moveItem(fromIndex, toIndex)
+        if (moved) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return moved
+    }
+
+    fun moveQueueItemToNext(index: Int): Boolean {
+        val moved = queueManager.moveToPlayNext(index)
+        if (moved) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return moved
+    }
+
+    fun moveQueueItemToEnd(index: Int): Boolean {
+        val moved = queueManager.moveToEnd(index)
+        if (moved) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return moved
+    }
+
+    fun moveQueueIndicesToNext(indices: Set<Int>): Int {
+        val count = queueManager.moveIndicesToPlayNext(indices)
+        if (count > 0) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return count
+    }
+
+    fun removeFromQueue(index: Int): SongItem? {
+        val removed = queueManager.removeAt(index)
+        if (removed != null) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return removed
+    }
+
+    fun removeFromQueue(indices: Set<Int>): List<SongItem> {
+        val removed = queueManager.removeIndices(indices)
+        if (removed.isNotEmpty()) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return removed
+    }
+
+    fun clearUpcomingQueue(): Int {
+        val removedCount = queueManager.clearUpcoming()
+        if (removedCount > 0) {
+            isAutoRadioQueue = false
+            activeRadioContinuation = null
+            extendQueueJob?.cancel()
+            prefetchJob?.cancel()
+            syncQueueState(persist = true, prefetch = false)
+        }
+        return removedCount
+    }
+
+    fun addToQueue(songs: List<SongItem>): Int {
+        val addedCount = queueManager.addToEnd(songs)
+        if (addedCount > 0) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return addedCount
+    }
+
+    fun playNext(songs: List<SongItem>): Int {
+        val addedCount = queueManager.addPlayNext(songs)
+        if (addedCount > 0) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return addedCount
+    }
+
+    fun undoQueueChange(): Boolean {
+        val restored = queueManager.undoLastModification()
+        if (restored) {
+            syncQueueState(persist = true, prefetch = true)
+        }
+        return restored
+    }
+
+    fun clearPlaybackError() {
+        _playbackError.value = null
     }
 
     private fun startProgressPolling() {
@@ -1226,7 +1553,7 @@ class PlayerEngine(
                 tick++
                 if (tick % 90 == 0) { // Every ~4.5s persist playback state (90 ticks * 50ms)
                     _currentTrack.value?.let {
-                        savePlaybackState(it, pos, _queue.value, _queueIndex.value)
+                        savePlaybackState(it, pos, queueManager.state)
                     }
                 }
                 delay(50) // 50ms high-resolution polling for tight, frame-accurate lyric sync
@@ -1256,6 +1583,8 @@ class PlayerEngine(
         stopBufferingWatchdog()
         prefetchJob?.cancel()
         lyricsJob?.cancel()
+        recommendationsJob?.cancel()
+        extendQueueJob?.cancel()
         releaseLocks()
         scope.cancel()
         exoPlayer.release()

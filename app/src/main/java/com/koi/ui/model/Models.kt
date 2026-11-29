@@ -10,8 +10,8 @@ data class Track(
     val artist: String,
     val album: String = "",
     val durationSeconds: Int = 0,
-    val coverGradientStart: Color = Color(0xFF133642),
-    val coverGradientEnd: Color = Color(0xFF07181E),
+    val coverGradientStart: Color = Color(0xFF00B4D8),
+    val coverGradientEnd: Color = Color(0xFF151229),
     val thumbnailUrl: String? = null,
     val isLiked: Boolean = false,
     val isDownloaded: Boolean = false,
@@ -62,8 +62,8 @@ data class Album(
     val year: Int = 2024,
     val trackCount: Int = 0,
     val thumbnailUrl: String? = null,
-    val coverGradientStart: Color = Color(0xFF133642),
-    val coverGradientEnd: Color = Color(0xFF07181E)
+    val coverGradientStart: Color = Color(0xFF00B4D8),
+    val coverGradientEnd: Color = Color(0xFF151229)
 )
 
 data class Playlist(
@@ -74,8 +74,8 @@ data class Playlist(
     val isPinned: Boolean = false,
     val isLikedSongs: Boolean = false,
     val thumbnailUrl: String? = null,
-    val coverGradientStart: Color = Color(0xFF133642),
-    val coverGradientEnd: Color = Color(0xFF07181E),
+    val coverGradientStart: Color = Color(0xFF00B4D8),
+    val coverGradientEnd: Color = Color(0xFF151229),
     val creator: String = "Koi",
     val tracks: List<Track> = emptyList(),
     val isAlbum: Boolean = false
@@ -84,15 +84,18 @@ data class Playlist(
 data class GenreCategory(
     val id: String,
     val title: String,
-    val backgroundColor: Color
+    val backgroundColor: Color,
+    val jpLabel: String = "",
+    val subtitle: String = "",
+    val searchQuery: String = title
 )
 
 data class QuickAccessItem(
     val id: String,
     val title: String,
     val thumbnailUrl: String? = null,
-    val gradientStart: Color = Color(0xFF1E3264),
-    val gradientEnd: Color = Color(0xFF121212),
+    val gradientStart: Color = Color(0xFF00B4D8),
+    val gradientEnd: Color = Color(0xFF151229),
     val isLikedSongs: Boolean = false
 )
 
@@ -107,7 +110,8 @@ data class SoundStation(
 enum class NavigationTab(val label: String) {
     HOME("Home"),
     SEARCH("Search"),
-    YOUR_LIBRARY("Your Library"),
+    YOUR_LIBRARY("Library"),
+    SETTINGS("Settings"),
     PROFILE("Profile")
 }
 

@@ -129,4 +129,33 @@ class UpdateFeatureParserTest {
         val pages = UpdateFeatureParser.parse(release)
         assertEquals(5, pages.size)
     }
+
+    @Test
+    fun testParse_v2ReleaseNotes_mapsAllFivePagesAccurately() {
+        val release = GitHubRelease(
+            id = 400,
+            tagName = "v2.0.0",
+            name = "Koi v2.0.0 - Midnight Koi, Vinyl, Vibe Queue & 3-Ring Timer",
+            body = """
+                ### Added Features
+                * **Midnight Koi & Sakura Themes**: Dual dark & daylight pond themes, 4 Koi accents, Playfair & Manrope typography, and custom 2dp icons
+                * **Vinyl Player & 8D Spatial UI**: Rotating record with dual orbiting Koi, Polar Disc Arc playlists, and redesigned 8D/16D & EQ studios
+                * **3-Ring Rotating Sleep Timer**: Concentric Hours, Minutes & Seconds dial clock with haptic ticks and smooth 60s bedtime fade-out
+                * **Pro Queue & Similar Vibe Radio**: Drag-to-reorder queue, Smart Shuffle restore, Undo, plus studio-first search & YT Music Vibe Radio
+
+                ### Fixes & Improvements
+                * **Offline & Playback Stability**: Real-time offline & error recovery banners, network coverage fallback, and 4-step pond onboarding
+            """.trimIndent(),
+            publishedAt = "2026-11-29T16:15:00Z",
+            htmlUrl = "https://github.com/Casper-07-R/music-app-release/releases/tag/v2.0.0"
+        )
+
+        val pages = UpdateFeatureParser.parse(release)
+        assertEquals(5, pages.size)
+        assertEquals(UpdateFeatureType.VISUAL_THEME, pages[0].type)
+        assertEquals(UpdateFeatureType.AUDIO_8D, pages[1].type)
+        assertEquals(UpdateFeatureType.SLEEP_TIMER, pages[2].type)
+        assertEquals(UpdateFeatureType.PLAYLIST_CUSTOMIZATION, pages[3].type)
+        assertEquals(UpdateFeatureType.BUG_FIX, pages[4].type)
+    }
 }

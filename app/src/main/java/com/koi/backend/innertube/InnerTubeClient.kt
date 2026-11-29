@@ -329,9 +329,13 @@ class InnerTubeClient(
         }
 
         val jsonStr = response.body?.string().orEmpty()
-        val root = JsonParser.parseString(jsonStr).asJsonObject
+        val root = try {
+            JsonParser.parseString(jsonStr).asJsonObject
+        } catch (e: Exception) {
+            return@withContext emptyList()
+        }
         updateVisitorDataFromResponse(root)
-        parseSongsFromSearch(root)
+        VibeRecommendationEngine.rankAndFilterSearchSongs(query, parseSongsFromSearch(root))
     }
 
     /**
@@ -553,16 +557,31 @@ class InnerTubeClient(
     }
 
     /**
-     * Up next queue and recommendations using InnerTube next endpoint
+     * Up next queue and recommendations using InnerTube next endpoint.
+     * Supports radio playlists (`RDAMVM...`), automix params, and radio continuations.
      */
-    suspend fun getNext(videoId: String, playlistId: String? = null): NextResult = withContext(Dispatchers.IO) {
+    suspend fun getNext(
+        videoId: String,
+        playlistId: String? = null,
+        params: String? = null,
+        continuation: String? = null
+    ): NextResult = withContext(Dispatchers.IO) {
         val vd = getVisitorData()
         val bodyObj = JsonObject().apply {
             add("context", buildWebContext(vd))
-            addProperty("videoId", videoId)
+            if (continuation.isNullOrBlank()) {
+                addProperty("videoId", videoId)
+            } else {
+                addProperty("continuation", continuation)
+            }
             if (!playlistId.isNullOrEmpty()) {
                 addProperty("playlistId", playlistId)
             }
+            if (!params.isNullOrEmpty()) {
+                addProperty("params", params)
+            }
+            addProperty("isAudioOnly", true)
+            addProperty("enablePersistentPlaylistPanel", true)
         }
 
         val request = Request.Builder()
@@ -594,9 +613,188 @@ class InnerTubeClient(
         }
 
         val jsonStr = response.body?.string().orEmpty()
-        val root = JsonParser.parseString(jsonStr).asJsonObject
+        val root = try {
+            JsonParser.parseString(jsonStr).asJsonObject
+        } catch (e: Exception) {
+            Log.w(TAG, "getNext JSON parse failure", e)
+            return@withContext NextResult(emptyList())
+        }
         updateVisitorDataFromResponse(root)
         parseNextResult(root)
+    }
+
+    /**
+     * Fetches the "Related" tab (`MPTR...`) for a song via InnerTube browse endpoint,
+     * returning "You might also like" tracks, similar artists, and recommended playlists.
+     */
+    suspend fun getRelatedTracks(browseId: String): RelatedResult = withContext(Dispatchers.IO) {
+        if (browseId.isBlank()) return@withContext RelatedResult()
+        val vd = getVisitorData()
+        val bodyObj = JsonObject().apply {
+            add("context", buildWebContext(vd))
+            addProperty("browseId", browseId)
+        }
+
+        val request = Request.Builder()
+            .url(BASE_URL + "browse")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", WEB_USER_AGENT)
+            .header("X-YouTube-Client-Name", WEB_CLIENT_ID)
+            .header("X-YouTube-Client-Version", WEB_CLIENT_VERSION)
+            .header("Origin", "https://music.youtube.com")
+            .header("Referer", "https://music.youtube.com/")
+            .apply {
+                if (!vd.isNullOrEmpty()) {
+                    header("X-Goog-Visitor-Id", vd)
+                }
+            }
+            .post(bodyObj.toString().toRequestBody(JSON_MEDIA))
+            .build()
+
+        val response = try {
+            okHttpClient.newCall(request).execute()
+        } catch (e: Exception) {
+            Log.w(TAG, "getRelatedTracks network failure", e)
+            return@withContext RelatedResult()
+        }
+
+        if (!response.isSuccessful) {
+            Log.w(TAG, "getRelatedTracks error: ${response.code}")
+            return@withContext RelatedResult()
+        }
+
+        val jsonStr = response.body?.string().orEmpty()
+        val root = try {
+            JsonParser.parseString(jsonStr).asJsonObject
+        } catch (e: Exception) {
+            Log.w(TAG, "getRelatedTracks JSON parse failure", e)
+            return@withContext RelatedResult()
+        }
+        updateVisitorDataFromResponse(root)
+        parseRelatedResult(root)
+    }
+
+    /**
+     * Builds a Spotify/YT-Music-style vibe queue and suggestion list seeded by `seed`.
+     * Combines YT Music's Song Radio (`RDAMVM...`) and Related ("You might also like") shelves,
+     * with artist/query fallback if a seed track lacks radio coverage.
+     */
+    suspend fun getVibeRecommendations(
+        seed: SongItem,
+        excludeVideoIds: Set<String> = emptySet(),
+        limit: Int = 40
+    ): VibeQueueResult = coroutineScope {
+        if (seed.videoId.isBlank()) return@coroutineScope VibeQueueResult(seedVideoId = seed.videoId)
+
+        val initialNext = getNext(seed.videoId)
+        val radioId = initialNext.automixPlaylistId?.takeIf { it.isNotBlank() } ?: "RDAMVM${seed.videoId}"
+        val radioParams = initialNext.automixParams
+
+        val radioDeferred = async(Dispatchers.IO) {
+            getNext(
+                videoId = seed.videoId,
+                playlistId = radioId,
+                params = radioParams
+            )
+        }
+        val relatedDeferred = async(Dispatchers.IO) {
+            initialNext.relatedBrowseId?.let { getRelatedTracks(it) }
+        }
+
+        val radioNext = radioDeferred.await()
+        var related = relatedDeferred.await()
+        if (related == null && !radioNext.relatedBrowseId.isNullOrBlank()) {
+            related = getRelatedTracks(radioNext.relatedBrowseId)
+        }
+
+        val combinedInitial = VibeRecommendationEngine.buildVibeRecommendations(
+            seed = seed,
+            radioItems = radioNext.items,
+            relatedItems = related?.songs.orEmpty(),
+            excludeVideoIds = excludeVideoIds,
+            limit = limit
+        )
+
+        if (combinedInitial.size >= 10) {
+            return@coroutineScope VibeQueueResult(
+                seedVideoId = seed.videoId,
+                tracks = combinedInitial,
+                continuation = radioNext.continuation,
+                radioPlaylistId = radioId,
+                radioParams = radioParams
+            )
+        }
+
+        // Fallback for rare/obscure uploads without full RDAMVM radio graphs
+        val fallbackCandidates = mutableListOf<SongItem>()
+        val primaryArtist = VibeRecommendationEngine.extractPrimaryArtist(seed.artists)
+        val similarArtistTopDeferred = async(Dispatchers.IO) {
+            val firstSimilar = related?.similarArtists?.firstOrNull()
+            if (firstSimilar != null && firstSimilar.id.isNotBlank()) {
+                getArtistProfile(firstSimilar.id)?.topSongs.orEmpty()
+            } else {
+                emptyList()
+            }
+        }
+        val fallbackSearchQuery = when {
+            primaryArtist.isNotBlank() && !isMissingArtist(seed.artists) -> seed.artists
+            else -> VibeRecommendationEngine.normalizeBaseTitle(seed.title).ifBlank { seed.title }
+        }
+        val searchFallbackDeferred = async(Dispatchers.IO) {
+            if (fallbackSearchQuery.isNotBlank()) searchSongs(fallbackSearchQuery) else emptyList()
+        }
+        fallbackCandidates.addAll(similarArtistTopDeferred.await())
+        fallbackCandidates.addAll(searchFallbackDeferred.await())
+
+        val refined = VibeRecommendationEngine.buildVibeRecommendations(
+            seed = seed,
+            radioItems = radioNext.items,
+            relatedItems = related?.songs.orEmpty(),
+            fallbackItems = fallbackCandidates,
+            excludeVideoIds = excludeVideoIds,
+            limit = limit
+        )
+
+        VibeQueueResult(
+            seedVideoId = seed.videoId,
+            tracks = refined,
+            continuation = radioNext.continuation,
+            radioPlaylistId = radioId,
+            radioParams = radioParams
+        )
+    }
+
+    /**
+     * Fetches the next radio continuation page to keep an active vibe queue flowing endlessly.
+     */
+    suspend fun getMoreRadioTracks(
+        seed: SongItem,
+        radioPlaylistId: String,
+        continuation: String,
+        excludeVideoIds: Set<String> = emptySet(),
+        limit: Int = 30
+    ): VibeQueueResult {
+        if (radioPlaylistId.isBlank() || continuation.isBlank()) {
+            return VibeQueueResult(seedVideoId = seed.videoId)
+        }
+        val nextPage = getNext(
+            videoId = seed.videoId,
+            playlistId = radioPlaylistId,
+            continuation = continuation
+        )
+        val filtered = VibeRecommendationEngine.buildVibeRecommendations(
+            seed = seed,
+            radioItems = nextPage.items,
+            relatedItems = emptyList(),
+            excludeVideoIds = excludeVideoIds,
+            limit = limit
+        )
+        return VibeQueueResult(
+            seedVideoId = seed.videoId,
+            tracks = filtered,
+            continuation = nextPage.continuation,
+            radioPlaylistId = radioPlaylistId
+        )
     }
 
     /**
@@ -1258,8 +1456,9 @@ class InnerTubeClient(
 
     internal fun parseNextResult(root: JsonObject): NextResult {
         val items = mutableListOf<SongItem>()
-        val panelVideos = findAllNodes(root, "playlistPanelVideoRenderer")
-        for (node in panelVideos) {
+        val seenIds = mutableSetOf<String>()
+
+        fun parsePanelVideoNode(node: JsonObject): SongItem? {
             val videoId = node.get("videoId")?.asString.orEmpty()
             val title = extractRunsText(node.getAsJsonObject("title"))
             val shortText = extractRunsText(node.getAsJsonObject("shortBylineText"))
@@ -1268,30 +1467,245 @@ class InnerTubeClient(
             val artist = if (!isMissingArtist(parsedArtist)) parsedArtist else "Unknown Artist"
             val lengthText = extractRunsText(node.getAsJsonObject("lengthText"))
             val thumb = extractLastThumbnail(node)
+            if (videoId.isEmpty() || title.isEmpty()) return null
+            return SongItem(
+                videoId = videoId,
+                title = title,
+                artists = artist,
+                album = parsedAlbum,
+                duration = lengthText,
+                durationSeconds = parseDurationToSeconds(lengthText),
+                thumbnailUrl = thumb
+            )
+        }
 
-            if (videoId.isNotEmpty() && title.isNotEmpty()) {
-                items.add(
-                    SongItem(
-                        videoId = videoId,
-                        title = title,
-                        artists = artist,
-                        album = parsedAlbum,
-                        duration = lengthText,
-                        durationSeconds = parseDurationToSeconds(lengthText),
-                        thumbnailUrl = thumb
-                    )
-                )
+        fun extractFromWrapper(wrapper: JsonObject): SongItem? {
+            // Prefer audio-only ATV counterpart when available inside wrapper
+            val counterparts = wrapper.getAsJsonArray("counterpart")
+            if (counterparts != null) {
+                for (el in counterparts) {
+                    val cRenderer = el.asJsonObject
+                        ?.getAsJsonObject("counterpartRenderer")
+                        ?.getAsJsonObject("playlistPanelVideoRenderer")
+                        ?: continue
+                    val musicType = cRenderer.getAsJsonObject("navigationEndpoint")
+                        ?.getAsJsonObject("watchEndpoint")
+                        ?.getAsJsonObject("watchEndpointMusicSupportedConfigs")
+                        ?.getAsJsonObject("watchEndpointMusicConfig")
+                        ?.get("musicVideoType")?.asString
+                    if (musicType == "MUSIC_VIDEO_TYPE_ATV") {
+                        parsePanelVideoNode(cRenderer)?.let { return it }
+                    }
+                }
+            }
+            val primary = wrapper.getAsJsonObject("primaryRenderer")
+                ?.getAsJsonObject("playlistPanelVideoRenderer")
+            return primary?.let { parsePanelVideoNode(it) }
+        }
+
+        val panelContainers = findAllNodes(root, "playlistPanelRenderer") +
+            findAllNodes(root, "playlistPanelContinuation")
+
+        var continuation: String? = null
+        if (panelContainers.isNotEmpty()) {
+            for (panel in panelContainers) {
+                val contents = panel.getAsJsonArray("contents")
+                if (contents != null) {
+                    for (el in contents) {
+                        if (!el.isJsonObject) continue
+                        val obj = el.asJsonObject
+                        val song = when {
+                            obj.has("playlistPanelVideoWrapperRenderer") ->
+                                extractFromWrapper(obj.getAsJsonObject("playlistPanelVideoWrapperRenderer"))
+                            obj.has("playlistPanelVideoRenderer") ->
+                                parsePanelVideoNode(obj.getAsJsonObject("playlistPanelVideoRenderer"))
+                            else -> null
+                        }
+                        if (song != null && seenIds.add(song.videoId)) {
+                            items.add(song)
+                        }
+                    }
+                }
+                if (continuation == null) {
+                    continuation = extractNextContinuationToken(panel)
+                }
+            }
+        }
+
+        if (items.isEmpty()) {
+            val panelVideos = findAllNodes(root, "playlistPanelVideoRenderer")
+            for (node in panelVideos) {
+                val song = parsePanelVideoNode(node)
+                if (song != null && seenIds.add(song.videoId)) {
+                    items.add(song)
+                }
             }
         }
 
         val lyricsBrowseId = findLyricsBrowseId(root)
-        val automix = findAllNodes(root, "automixPreviewVideoRenderer")
-            .firstOrNull()?.get("playlistId")?.asString
+        val relatedBrowseId = findRelatedBrowseId(root)
+
+        var automixPlaylistId: String? = null
+        var automixParams: String? = null
+        val automixNode = findAllNodes(root, "automixPreviewVideoRenderer").firstOrNull()
+        if (automixNode != null) {
+            val watchPlaylistEp = findAllNodes(automixNode, "watchPlaylistEndpoint").firstOrNull()
+            automixPlaylistId = watchPlaylistEp?.get("playlistId")?.asString
+                ?: automixNode.get("playlistId")?.asString
+            automixParams = watchPlaylistEp?.get("params")?.asString
+        }
 
         return NextResult(
             items = items,
+            continuation = continuation,
             lyricsBrowseId = lyricsBrowseId,
-            automixPlaylistId = automix
+            automixPlaylistId = automixPlaylistId,
+            automixParams = automixParams,
+            relatedBrowseId = relatedBrowseId
+        )
+    }
+
+    private fun extractNextContinuationToken(panel: JsonObject): String? {
+        val contArray = panel.getAsJsonArray("continuations") ?: return null
+        for (el in contArray) {
+            if (!el.isJsonObject) continue
+            val obj = el.asJsonObject
+            val radioToken = obj.getAsJsonObject("nextRadioContinuationData")?.get("continuation")?.asString
+            if (!radioToken.isNullOrBlank()) return radioToken
+            val nextToken = obj.getAsJsonObject("nextContinuationData")?.get("continuation")?.asString
+            if (!nextToken.isNullOrBlank()) return nextToken
+        }
+        return null
+    }
+
+    private fun findRelatedBrowseId(root: JsonObject): String? {
+        val tabs = findAllNodes(root, "tabRenderer")
+        for (tab in tabs) {
+            val titleEl = tab.get("title")
+            val title = when {
+                titleEl == null -> ""
+                titleEl.isJsonPrimitive -> titleEl.asString.orEmpty()
+                titleEl.isJsonObject -> extractRunsText(titleEl.asJsonObject)
+                else -> ""
+            }
+            val endpointEl = tab.get("endpoint")
+            val ep = if (endpointEl != null && endpointEl.isJsonObject) {
+                val browseEl = endpointEl.asJsonObject.get("browseEndpoint")
+                if (browseEl != null && browseEl.isJsonObject) browseEl.asJsonObject else null
+            } else null
+            if (ep == null) continue
+            val bid = ep.get("browseId")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+            val pageType = ep.getAsJsonObject("browseEndpointContextSupportedConfigs")
+                ?.getAsJsonObject("browseEndpointContextMusicConfig")
+                ?.get("pageType")?.takeIf { it.isJsonPrimitive }?.asString
+            if (bid.startsWith("MPTR") ||
+                pageType == "MUSIC_PAGE_TYPE_TRACK_RELATED" ||
+                title.equals("Related", ignoreCase = true)
+            ) {
+                return bid
+            }
+        }
+        val endpoints = findAllNodes(root, "browseEndpoint")
+        for (ep in endpoints) {
+            val bid = ep.get("browseId")?.takeIf { it.isJsonPrimitive }?.asString
+            if (bid?.startsWith("MPTR") == true) return bid
+        }
+        return null
+    }
+
+    internal fun parseRelatedResult(root: JsonObject): RelatedResult {
+        val songs = mutableListOf<SongItem>()
+        val seenSongIds = mutableSetOf<String>()
+        val similarArtists = mutableListOf<ArtistItem>()
+        val seenArtistIds = mutableSetOf<String>()
+        val playlists = mutableListOf<PlaylistItem>()
+        val seenPlaylistIds = mutableSetOf<String>()
+
+        val carousels = findAllNodes(root, "musicCarouselShelfRenderer")
+        for (shelf in carousels) {
+            val header = findAllNodes(shelf, "musicCarouselShelfBasicHeaderRenderer").firstOrNull()
+            val title = extractRunsText(header?.getAsJsonObject("title"))
+            val titleLower = title.lowercase()
+
+            when {
+                titleLower.contains("other performances") || titleLower.contains("performances") -> {
+                    // Skip alternate/cover/slowed performances so they don't dilute recommendations
+                    continue
+                }
+                titleLower.contains("similar artist") || titleLower.contains("fans might") -> {
+                    for (item in findAllNodes(shelf, "musicTwoRowItemRenderer")) {
+                        val artistName = extractRunsText(item.getAsJsonObject("title"))
+                        if (artistName.isEmpty()) continue
+                        val sub = extractRunsText(item.getAsJsonObject("subtitle"))
+                        val bid = item.getAsJsonObject("navigationEndpoint")
+                            ?.getAsJsonObject("browseEndpoint")
+                            ?.get("browseId")?.asString.orEmpty()
+                        if (bid.isNotEmpty() && seenArtistIds.add(bid)) {
+                            similarArtists.add(
+                                ArtistItem(
+                                    id = bid,
+                                    name = artistName,
+                                    subscribersOrAudience = sub.ifEmpty { null },
+                                    thumbnailUrl = extractLastThumbnail(item)
+                                )
+                            )
+                        }
+                    }
+                }
+                titleLower.contains("playlist") -> {
+                    for (item in findAllNodes(shelf, "musicTwoRowItemRenderer")) {
+                        val plTitle = extractRunsText(item.getAsJsonObject("title"))
+                        if (plTitle.isEmpty()) continue
+                        val sub = extractRunsText(item.getAsJsonObject("subtitle"))
+                        val bid = extractPlaylistOrAlbumBrowseId(item, item.getAsJsonObject("navigationEndpoint"))
+                        if (bid.isNotEmpty() && seenPlaylistIds.add(bid)) {
+                            playlists.add(
+                                PlaylistItem(
+                                    id = bid,
+                                    title = plTitle,
+                                    author = sub.ifEmpty { null },
+                                    thumbnailUrl = extractLastThumbnail(item),
+                                    isAlbum = bid.startsWith("MPRE")
+                                )
+                            )
+                        }
+                    }
+                }
+                titleLower.contains("might also like") || titleLower.contains("related") || titleLower.contains("recommended") -> {
+                    for (row in findAllNodes(shelf, "musicResponsiveListItemRenderer")) {
+                        val song = parseSongFromListItem(row)
+                        if (song != null && seenSongIds.add(song.videoId)) {
+                            songs.add(song)
+                        }
+                    }
+                    for (row in findAllNodes(shelf, "musicTwoRowItemRenderer")) {
+                        val song = parseSongFromTwoRowItem(row)
+                        if (song != null && seenSongIds.add(song.videoId)) {
+                            songs.add(song)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fallback for flat musicShelfRenderer layouts
+        if (songs.isEmpty()) {
+            for (shelf in findAllNodes(root, "musicShelfRenderer")) {
+                val shelfTitle = extractRunsText(shelf.getAsJsonObject("title")).lowercase()
+                if (shelfTitle.contains("other performances")) continue
+                for (row in findAllNodes(shelf, "musicResponsiveListItemRenderer")) {
+                    val song = parseSongFromListItem(row)
+                    if (song != null && seenSongIds.add(song.videoId)) {
+                        songs.add(song)
+                    }
+                }
+            }
+        }
+
+        return RelatedResult(
+            songs = songs,
+            similarArtists = similarArtists,
+            playlists = playlists
         )
     }
 
@@ -1592,8 +2006,16 @@ class InnerTubeClient(
             }
         }
 
-        // 2. Parse all musicResponsiveListItemRenderer
-        val listItems = findAllNodes(root, "musicResponsiveListItemRenderer")
+        // 2. Parse all musicResponsiveListItemRenderer (prioritizing main shelves/sections over
+        // secondary child rows nested inside non-artist musicCardShelfRenderer cards)
+        val rawListItems = findAllNodes(root, "musicResponsiveListItemRenderer")
+        val nonArtistCardChildNodes = if (topResult?.type != "ARTIST") {
+            cardShelves.flatMap { findAllNodes(it, "musicResponsiveListItemRenderer") }
+        } else {
+            emptyList()
+        }
+        val listItems = rawListItems.filter { node -> nonArtistCardChildNodes.none { it === node } } +
+            nonArtistCardChildNodes
         for (item in listItems) {
             val flexColumns = item.getAsJsonArray("flexColumns") ?: continue
             if (flexColumns.size() == 0) continue
@@ -1696,20 +2118,27 @@ class InnerTubeClient(
             }
         }
 
-        // 3. Post-process topResult: if null or was a video, pick best matching result
+        // 3. Re-rank songs so authentic studio matches lead over slowed/cover/8D/mashup noise
+        val rankedSongs = VibeRecommendationEngine.rankAndFilterSearchSongs(query, songs)
+
+        // 4. Post-process topResult: if null or was a video, pick best matching result
         if (topResult == null || (topResult.type == "SONG" && isVideoOrClip(topResult.title, topResult.subtitle ?: ""))) {
             val trimmedQuery = query.trim()
+            val normQuery = VibeRecommendationEngine.normalizeBaseTitle(trimmedQuery)
 
             // 1) Does an artist's name match the query (exact or close)?
             val exactArtist = artists.firstOrNull { it.name.equals(trimmedQuery, ignoreCase = true) }
                 ?: artists.firstOrNull { it.name.startsWith(trimmedQuery, ignoreCase = true) || trimmedQuery.startsWith(it.name, ignoreCase = true) }
                 ?: artists.firstOrNull { it.name.contains(trimmedQuery, ignoreCase = true) || trimmedQuery.contains(it.name, ignoreCase = true) }
 
-            // 2) Does a song title match the query (exact, prefix, or contains)?
-            val exactSong = songs.firstOrNull { it.title.equals(trimmedQuery, ignoreCase = true) }
+            // 2) Does a song title match the query (exact, normalized exact, prefix, or contains)?
+            val exactSong = rankedSongs.firstOrNull {
+                it.title.equals(trimmedQuery, ignoreCase = true) ||
+                    (normQuery.isNotEmpty() && VibeRecommendationEngine.normalizeBaseTitle(it.title) == normQuery)
+            }
             val matchingSong = exactSong
-                ?: songs.firstOrNull { it.title.startsWith(trimmedQuery, ignoreCase = true) || it.title.contains(trimmedQuery, ignoreCase = true) }
-                ?: songs.firstOrNull()
+                ?: rankedSongs.firstOrNull { it.title.startsWith(trimmedQuery, ignoreCase = true) || it.title.contains(trimmedQuery, ignoreCase = true) }
+                ?: rankedSongs.firstOrNull()
 
             // 3) Does an album match the query?
             val matchingAlbum = playlists.firstOrNull { it.isAlbum && it.title.equals(trimmedQuery, ignoreCase = true) }
@@ -1777,7 +2206,7 @@ class InnerTubeClient(
 
         return ComprehensiveSearchResult(
             topResult = topResult,
-            songs = songs,
+            songs = rankedSongs,
             artists = artists,
             playlists = playlists
         )

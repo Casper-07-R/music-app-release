@@ -1,185 +1,134 @@
 package com.koi.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.koi.ui.R
 import com.koi.ui.model.Track
-import com.koi.ui.theme.*
-import kotlinx.coroutines.launch
+import com.koi.ui.theme.KoiTheme
+import com.koi.ui.theme.KoiTypeTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Material 3 Expressive Floating Now Playing Card.
- * Can be slid to the sides (left or right) to dismiss.
+ * Stitch Screens 03 & 04 Floating Mini-Player:
+ * - Rounded 24.dp editorial card on surfaceContainerHigh with 1.dp outline
+ * - 44.dp circular artwork with KoiScalePlaceholder fallback
+ * - Calm track title & artist
+ * - 48.dp minimum touch targets for Like/Next & circular Primary Play/Pause
+ * - 3.dp progress bar along the bottom edge
+ * - Supports tap/swipe-up to expand and swipe-left/right/down to dismiss
  */
 @Composable
 fun NowPlayingMiniBar(
     track: Track,
     isPlaying: Boolean,
-    isBuffering: Boolean = false,
-    progressFraction: Float,
-    onPlayPauseClick: () -> Unit,
-    onLikeClick: () -> Unit,
-    onBarClick: () -> Unit,
-    onDismiss: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    progress: Float,
+    onTogglePlayPause: () -> Unit,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSkipNext: (() -> Unit)? = null,
+    onToggleLike: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null
 ) {
-    val configuration = LocalConfiguration.current
+    val colors = KoiTheme.colors
     val density = LocalDensity.current
-    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
-    var cardWidthPx by remember { mutableFloatStateOf(0f) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val animOffset = remember { Animatable(0f) }
-    var isAnimating by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
+    val dismissThresholdPx = with(density) { 88.dp.toPx() }
+    val expandThresholdPx = with(density) { 48.dp.toPx() }
 
-    LaunchedEffect(track.id) {
-        dragOffset = 0f
-        animOffset.snapTo(0f)
-        isAnimating = false
-    }
+    var dragX by remember(track.id) { mutableFloatStateOf(0f) }
+    var dragY by remember(track.id) { mutableFloatStateOf(0f) }
 
-    val currentOffset = if (isAnimating) animOffset.value else dragOffset
-    val effectiveWidth = if (cardWidthPx > 0f) cardWidthPx else screenWidthPx
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    val dismissFraction = (maxOf(abs(dragX), dragY.coerceAtLeast(0f)) / (dismissThresholdPx * 1.6f)).coerceIn(0f, 0.7f)
 
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .onSizeChanged { size -> cardWidthPx = size.width.toFloat() }
-            .then(
-                if (onDismiss != null) {
-                    Modifier
-                        .offset { IntOffset(currentOffset.roundToInt(), 0) }
-                        .graphicsLayer {
-                            val progress = (abs(currentOffset) / (effectiveWidth * 0.75f)).coerceIn(0f, 1f)
-                            alpha = (1f - progress).coerceIn(0f, 1f)
-                        }
-                        .draggable(
-                            orientation = Orientation.Horizontal,
-                            state = rememberDraggableState { delta ->
-                                if (!isAnimating) {
-                                    dragOffset += delta
-                                }
-                            },
-                            onDragStarted = {
-                                isAnimating = false
-                            },
-                            onDragStopped = { velocity ->
-                                val dismissThreshold = effectiveWidth * 0.28f
-                                val velocityThreshold = 800f
-
-                                val shouldDismissRight = (dragOffset > dismissThreshold && velocity > -400f) || velocity > velocityThreshold
-                                val shouldDismissLeft = (dragOffset < -dismissThreshold && velocity < 400f) || velocity < -velocityThreshold
-
-                                coroutineScope.launch {
-                                    isAnimating = true
-                                    animOffset.snapTo(dragOffset)
-                                    if (shouldDismissRight) {
-                                        animOffset.animateTo(
-                                            targetValue = effectiveWidth * 1.25f,
-                                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                                        )
-                                        onDismiss()
-                                    } else if (shouldDismissLeft) {
-                                        animOffset.animateTo(
-                                            targetValue = -effectiveWidth * 1.25f,
-                                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                                        )
-                                        onDismiss()
-                                    } else {
-                                        animOffset.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        )
-                                        dragOffset = 0f
-                                        isAnimating = false
-                                    }
-                                }
+            .padding(horizontal = 16.dp)
+            .offset { IntOffset(dragX.roundToInt(), dragY.coerceAtLeast(0f).roundToInt()) }
+            .graphicsLayer { alpha = 1f - dismissFraction }
+            .pointerInput(track.id, onDismiss) {
+                detectDragGestures(
+                    onDragEnd = {
+                        when {
+                            dragY < -expandThresholdPx -> {
+                                dragX = 0f
+                                dragY = 0f
+                                onTap()
                             }
-                        )
-                } else Modifier
-            )
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .clickable { onBarClick() }
-    ) {
-        // Pond Background Artwork
-        androidx.compose.foundation.Image(
-            painter = painterResource(id = R.drawable.koi_notification_bg),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = androidx.compose.ui.Alignment.BottomStart,
-            modifier = Modifier.matchParentSize()
-        )
-
-        // Aquatic Scrim for optimal contrast and deep water vibrance
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    androidx.compose.ui.graphics.Brush.horizontalGradient(
-                        colors = listOf(
-                            androidx.compose.ui.graphics.Color(0xBD05141C),
-                            androidx.compose.ui.graphics.Color(0x6005141C),
-                            androidx.compose.ui.graphics.Color(0xAA05141C)
-                        )
-                    )
+                            onDismiss != null && (abs(dragX) > dismissThresholdPx || dragY > dismissThresholdPx) -> {
+                                dragX = 0f
+                                dragY = 0f
+                                onDismiss()
+                            }
+                            else -> {
+                                dragX = 0f
+                                dragY = 0f
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        if (abs(dragAmount.x) >= abs(dragAmount.y)) {
+                            dragX += dragAmount.x
+                        } else {
+                            dragY += dragAmount.y
+                        }
+                    }
                 )
-        )
-
+            },
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainerHigh,
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline),
+        shadowElevation = 8.dp
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .clickable { onTap() }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Expressive Rounded Thumbnail
+                // Circular Artwork (44.dp)
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(RogSurfaceMedium),
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.outline, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!track.thumbnailUrl.isNullOrEmpty()) {
+                    if (!track.thumbnailUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = track.thumbnailUrl,
                             contentDescription = track.title,
@@ -187,101 +136,107 @@ fun NowPlayingMiniBar(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_soundwave),
-                            contentDescription = null,
-                            tint = RogGoldPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        KoiScalePlaceholder(modifier = Modifier.fillMaxSize())
                     }
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Song Title & Artist
+                // Track Title & Artist
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp)
+                        .padding(end = 4.dp)
                 ) {
                     Text(
                         text = track.title,
-                        fontSize = 13.5.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = RogTextPrimary,
+                        style = KoiTypeTokens.LabelLg,
+                        color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = track.artist,
-                        fontSize = 11.5.sp,
-                        fontFamily = CircularFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        color = RogTextSecondary,
+                        style = KoiTypeTokens.LabelMd,
+                        color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Heart / Like button
-                IconButton(
-                    onClick = onLikeClick,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            id = if (track.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart
-                        ),
-                        contentDescription = "Like",
-                        tint = if (track.isLiked) RogTextGold else RogTextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                // Optional Like / Next secondary 48dp button
+                if (onToggleLike != null) {
+                    IconButton(
+                        onClick = onToggleLike,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                id = if (track.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart
+                            ),
+                            contentDescription = if (track.isLiked) "Remove favorite" else "Favorite",
+                            tint = if (track.isLiked) colors.primary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else if (onSkipNext != null) {
+                    IconButton(
+                        onClick = onSkipNext,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_skip_next),
+                            contentDescription = "Next track",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Play / Pause button (Minimal clean icon)
-                IconButton(
-                    onClick = onPlayPauseClick,
-                    modifier = Modifier.size(36.dp)
+                // Dominant Circular Play / Pause Control (48dp touch area, 40dp visual fill)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .semantics { contentDescription = if (isPlaying) "Pause" else "Play" }
+                        .clickable { onTogglePlayPause() },
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (isBuffering) {
-                        CircularProgressIndicator(
-                            color = RogGoldPrimary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(colors.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             painter = painterResource(
                                 id = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
                             ),
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = RogGoldPrimary,
-                            modifier = Modifier.size(22.dp)
+                            contentDescription = null,
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
 
-            // Rounded Progress Pill
+            // Hairline Pond Progress Indicator
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = 18.dp)
                     .padding(bottom = 6.dp)
-                    .height(3.dp)
+                    .height(2.5.dp)
                     .clip(CircleShape)
-                    .background(RogSurfaceHighlight)
+                    .background(colors.outline.copy(alpha = 0.65f))
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fraction = progressFraction.coerceIn(0f, 1f))
+                        .fillMaxWidth(clampedProgress)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(RogGoldPrimary)
+                        .background(colors.primary)
                 )
             }
         }
