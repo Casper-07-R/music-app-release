@@ -26,16 +26,17 @@ jobs:
           body: |
             ## Koi ${{ github.ref_name }} 🎏
 
-            ### 🎨 Koi Pond Playlist QR Sharing & Scanner
-            * **Koi Pond QR Cards**: Share any playlist or Liked Songs as full-color Koi Pond art QR cards across Koi Pond, Kohaku Gold, and Lotus Cyan themes with gallery save and share sheet export.
-            * **Live Camera Scanner & Import**: Scan playlist QR cards with the in-app CameraX scanner, import images from your gallery or WhatsApp, or open `koi://` links directly.
+            ### 🎨 Midnight Koi & Sakura Daylight Redesign
+            * **Midnight Koi & Sakura Themes**: Dual dark & daylight pond themes, 4 Koi accents (Kohaku Orange, Vermilion, Ogon Gold, Asagi Teal), Playfair Display & Manrope typography, and custom 2dp vector icons across all 16 screens.
 
-            ### 🎚️ Audio Studio, 10-Band EQ & 5 DSP Profiles
-            * **Live 10-Band FFT & Equalizer**: Real-time 10-band spectrum visualizer on Home with custom saveable EQ presets, Pre-Amp with Headroom Guard, A/B RAW bypass, and Stage depth controls.
-            * **5 Redesigned DSP Profiles**: Upgraded Acoustic Profiles with live visual meters and smooth parameter ramping across Stereo, 8D, and 16D modes.
+            ### 💿 Vinyl Player, Dual Orbiting Koi & Spatial Studio
+            * **Vinyl Player & 8D Spatial UI**: Counter-clockwise gramophone vinyl record orbited by dual swimming Koi, Polar Circular Disc Arc playlists, and redesigned 8D/16D Spatial Studio & 10-Band Equalizer sheets.
 
-            ### 📝 Official Timed Lyrics & Playback Fixes
-            * **Timed Sync & Metadata Repair**: Official Android Music timed `cueRange` synced lyrics with strict variant and script matching, featured/community playlist search, instant loading states, and auto-repaired artist and duration metadata.
+            ### ⏳ Concentric 3-Ring Sleep Timer Dial
+            * **3-Ring Rotating Sleep Timer**: Interactive concentric Hours, Minutes & Seconds dial clock with tactile haptic ticks, quick presets, and smooth 60s bedtime fade-out.
 
-            ### 📊 Live Profile Listening Analytics
-            * **Listening Insights & Storage**: Live 7-day activity chart, favorite genres, most played songs, top playlists and artists, lifetime listening timer, and storage/memory monitors.
+            ### 🔀 Pro Queue Manager & Similar Vibe Radio
+            * **Pro Queue & Similar Vibe Radio**: Drag-and-drop queue reordering, Smart Shuffle that preserves unshuffled order, multi-select batch editing, Undo snackbar, Add-to-Queue tabs, plus studio-first search ranking & YouTube Music Vibe Radio.
+
+            ### 🛡️ Offline Resilience & Onboarding
+            * **Offline & Playback Stability**: Real-time offline & playback error recovery banners, network coverage quality fallback, System States reference, 4-step pond onboarding, and interactive v2.0.0 spotlight tour.
