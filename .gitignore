@@ -1,69 +1,13 @@
-# ==========================================
-# Gradle & Build Artifacts
-# ==========================================
-.gradle/
-build/
-app/build/
-**/build/
-bin/
-gen/
-out/
-intermediates/
-
-# Built application packages
-*.apk
-!releases/*.apk
-*.aar
-*.ap_
-*.aab
-*.dex
-*.class
-
-# Gradle build cache & cleanup
-buildOutputCleanup/
-
-# Local configuration & keys
-local.properties
-*.jks
-*.keystore
-
-# ==========================================
-# IDE & System Files
-# ==========================================
-.idea/
-*.iml
-.DS_Store
-Thumbs.db
-captures/
-.externalNativeBuild/
-.cxx/
-.navigation/
-
-# ==========================================
-# Temporary Folders & Files
-# ==========================================
-tmp/
-temp/
-.tmp/
-**/tmp/
-**/temp/
-**/.tmp/
+# Temporary files
 *.tmp
 *.temp
 *~
 *.swp
 *.bak
 *.log
+.DS_Store
+Thumbs.db
 
-# ==========================================
-# Test Files & Test Outputs
-# ==========================================
-**/test-results/
-**/reports/tests/
-test-results/
-test-reports/
-
-# ==========================================
-# Design Cache (fetched live from Stitch MCP)
-# ==========================================
-design/stitch-cache/
+# Only release APKs under releases/ should be tracked
+*.apk
+!releases/*.apk
