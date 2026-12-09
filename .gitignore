@@ -62,3 +62,8 @@ temp/
 **/reports/tests/
 test-results/
 test-reports/
+
+# ==========================================
+# Design Cache (fetched live from Stitch MCP)
+# ==========================================
+design/stitch-cache/
