@@ -26,17 +26,14 @@ jobs:
           body: |
             ## Koi ${{ github.ref_name }} 🎏
 
-            ### 🎨 Midnight Koi & Sakura Daylight Redesign
-            * **Midnight Koi & Sakura Themes**: Dual dark & daylight pond themes, 4 Koi accents (Kohaku Orange, Vermilion, Ogon Gold, Asagi Teal), Playfair Display & Manrope typography, and custom 2dp vector icons across all 16 screens.
+            ### 📖 Koi Wrapped Manga (18-Chapter Volume)
+            * **Koi Wrapped Manga**: Full-screen 18-chapter manga retrospective with katana-slash opening, real SQLite listening stats, top 5 tracks, elemental genre breakdown, 24-hour listening clock, streak records, RPG listener persona, slide-synced soundtrack, and 1080×1920 PNG share card export.
+            * **Wrapped-First Update Launch**: Automatically opens Koi Wrapped on first launch after updating (when listening history exists), followed by the updated interactive spotlight tour once Wrapped closes.
 
-            ### 💿 Vinyl Player, Dual Orbiting Koi & Spatial Studio
-            * **Vinyl Player & 8D Spatial UI**: Counter-clockwise gramophone vinyl record orbited by dual swimming Koi, Polar Circular Disc Arc playlists, and redesigned 8D/16D Spatial Studio & 10-Band Equalizer sheets.
+            ### 🌊 Unified Now Playing, Pond Wave Physics & Popup Queue
+            * **Live Pond Wave & Wake Physics**: Real-time multi-mode pond waves and Koi wake ripples around the counter-clockwise vinyl record and dual orbiting Koi.
+            * **Inline & Full-Screen Lyrics + Popup Queue**: Unified Now Playing screen with scrollable inline lyrics, full-screen Lyrics overlay, and a Popup Queue bottom sheet with pinned Now Playing, drag-to-reorder, multi-select batch actions, and Shuffle/Sleep Timer quick controls.
 
-            ### ⏳ Concentric 3-Ring Sleep Timer Dial
-            * **3-Ring Rotating Sleep Timer**: Interactive concentric Hours, Minutes & Seconds dial clock with tactile haptic ticks, quick presets, and smooth 60s bedtime fade-out.
-
-            ### 🔀 Pro Queue Manager & Similar Vibe Radio
-            * **Pro Queue & Similar Vibe Radio**: Drag-and-drop queue reordering, Smart Shuffle that preserves unshuffled order, multi-select batch editing, Undo snackbar, Add-to-Queue tabs, plus studio-first search ranking & YouTube Music Vibe Radio.
-
-            ### 🛡️ Offline Resilience & Onboarding
-            * **Offline & Playback Stability**: Real-time offline & playback error recovery banners, network coverage quality fallback, System States reference, 4-step pond onboarding, and interactive v2.0.0 spotlight tour.
+            ### 🌀 Dual-Koi Polar Disc Arc & Compact Pond UI
+            * **Upgraded Polar Disc Arc**: Velocity-boosted wheel fling & catch-tap physics with dual concentric pond arcs, opposing live Koi, animated riptides, bubbles, and wake trails.
+            * **Compact Editorial Layout & Updated Tour**: Refined card radii, denser spacing, balanced typography scale across all screens, and a 6-step Koi 2.1 interactive spotlight tour.
